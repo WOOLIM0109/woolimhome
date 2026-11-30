@@ -68,7 +68,7 @@ export async function runProductionMockupWorker({ expectedFingerprint, checkOnly
   Object.assign(process.env, cleanEnvironment);
   const privateRoot = path.join(localAppData, "WoolimWorker", "p");
   const bridge = await createProductionMockupBridge({ privateRoot, transport: createProductionBridgeTransport(settings),
-    onEvent: ({ code, sessionId }) => console.log(`${code}${sessionId ? ` ${sessionId}` : ""}`) });
+    onEvent: ({ code, sessionId, stage }) => console.log(`${code}${stage ? ` stage=${stage}` : ""}${sessionId ? ` session=${sessionId}` : ""}`) });
   const release = await daemonLock(privateRoot);
   let stopping = false;
   const stop = () => { stopping = true; };
