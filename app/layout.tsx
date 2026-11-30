@@ -19,6 +19,7 @@ const pretendard = localFont({
 });
 
 export const metadata: Metadata = {
+  verification: { google: "zx85k2SbiWhAUh3cJf8ywEjYyYydsrnnA61Q25DmY7k" },
   metadataBase: new URL(SITE_URL),
   title: {
     default: `${site.name} | 경영컨설팅·사업계획서·PPT·디자인`,
