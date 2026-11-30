@@ -14,5 +14,14 @@
     "note": "2026-11-08 PR #224 병합 직후 main에서 만든 현재 사무실 PC 설치본",
     "url": "https://github.com/WOOLIM0109/woolimhome/releases/download/preparation-runtime-1.0.0-0dd37af3/preparation-runtime-1.0.0-0dd37af3.zip",
     "archiveSha256": "82e38cea49e508397d37d02897d054be09e9227d3cb5f3bdd4ac4dbffa3e1329"
+  },
+  {
+    "fingerprint": "4c70e2aecfbef7ad26eb56504c39661819352fa42e4bdbb62625d08ad00e1a2a",
+    "version": "1.0.0",
+    "platform": "win32",
+    "arch": "x64",
+    "note": "2026-12-01 PR #243 병합 직후 main(7c4bba9)에서 만든 꾸러미. 목업 준비 실패 이유 기록.",
+    "url": "https://github.com/WOOLIM0109/woolimhome/releases/download/preparation-runtime-1.0.0-4c70e2ae/preparation-runtime-1.0.0-4c70e2ae.zip",
+    "archiveSha256": "d1378b6053105ca9a148d0acf5bd7028e7ab0fc570de7260a95d660ab461bf0c"
   }
 ]
