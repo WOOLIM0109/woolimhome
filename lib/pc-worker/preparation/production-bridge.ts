@@ -12,6 +12,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const SHA = /^[a-f0-9]{64}$/;
 export const BRIDGE_VERSION = "mockup-bridge-1";
 export const BRIDGE_WORKER_VERSION = "2.10.0";
+// Match the PC worker's curl --connect-timeout 30; stop timing once response headers arrive.
+const SOURCE_DOWNLOAD_CONNECT_TIMEOUT_MS = 30_000;
 // Match the PC worker's curl --max-time 600.
 const SOURCE_DOWNLOAD_ATTEMPT_TIMEOUT_MS = 600_000;
 const SOURCE_DOWNLOAD_TOTAL_TIMEOUT_MS = 900_000;
@@ -155,8 +157,12 @@ export function createProductionBridgeTransport(settingsInput: ProductionBridgeS
             const initialOrigin = url.origin;
             for (let redirects = 0; redirects <= 3; redirects++) {
               networkOperation = true;
-              const response = await withDownloadSignal(() => request(url.href, { method: "GET", redirect: "manual", signal,
-                headers: session.sourceAuthorization && url.origin === initialOrigin ? { Authorization: session.sourceAuthorization } : {} }), signal);
+              const connectTimer = setTimeout(() => attempt.abort(new Error("MOCKUP_BRIDGE_SOURCE_CONNECT_TIMEOUT")), SOURCE_DOWNLOAD_CONNECT_TIMEOUT_MS);
+              let response: Response;
+              try {
+                response = await withDownloadSignal(() => request(url.href, { method: "GET", redirect: "manual", signal,
+                  headers: session.sourceAuthorization && url.origin === initialOrigin ? { Authorization: session.sourceAuthorization } : {} }), signal);
+              } finally { clearTimeout(connectTimer); }
               networkOperation = false;
               if ([301, 302, 303, 307, 308].includes(response.status)) {
                 const location = response.headers.get("location");
@@ -189,7 +195,8 @@ export function createProductionBridgeTransport(settingsInput: ProductionBridgeS
           } catch (error) {
             const code = publicProductionBridgeError(error);
             const retryable = status !== undefined ? status >= 500 && status <= 599
-              : code === "MOCKUP_BRIDGE_SOURCE_DOWNLOAD_STALLED" || (networkOperation && code === "MOCKUP_BRIDGE_OPERATION_FAILED");
+              : code === "MOCKUP_BRIDGE_SOURCE_CONNECT_TIMEOUT" || code === "MOCKUP_BRIDGE_SOURCE_DOWNLOAD_STALLED"
+                || (networkOperation && code === "MOCKUP_BRIDGE_OPERATION_FAILED");
             if (!retryable || attempts === SOURCE_DOWNLOAD_MAX_ATTEMPTS || total.signal.aborted) throw error;
           } finally {
             clearTimeout(idleTimer);

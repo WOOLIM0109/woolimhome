@@ -48,6 +48,8 @@ export function productionMockupError(value: unknown) {
     THUMBNAIL_PREVIEW_LIMIT: "미리보기 요청이 잠시 많아졌습니다.\n잠시 뒤 ‘제목 미리보기 만들기’를 직접 다시 누르세요.",
     MOCKUP_EXISTING_JOB_RUNNING: "기존 이미지 작업이 실행 중입니다.\n작업이 끝나면 ‘상태 새로고침’을 누른 뒤 ‘PC에서 새 목업 준비’를 누르세요.",
     MOCKUP_SESSION_ALREADY_OPEN: "이미 준비 중인 요청이 있습니다.\n‘상태 새로고침’을 눌러 해당 요청을 확인하세요.",
+    MOCKUP_BRIDGE_SOURCE_CONNECT_TIMEOUT: "사무실 PC가 원본 PPT를 받으려 했지만 세 번 다시 시도한 뒤에도 연결되지 않았습니다.\n인터넷 연결을 확인한 뒤 ‘상태 새로고침’을 누르고 이어서 ‘PC에서 새 목업 준비’를 누르세요. 계속 막히면 담당자에게 오류 코드를 전달하세요.",
+    MOCKUP_BRIDGE_SOURCE_DOWNLOAD_STALLED: "사무실 PC가 원본 PPT를 받던 중 더 이상 데이터가 들어오지 않아 멈췄습니다. 원본 파일과 만든 이미지는 그대로 유지됩니다.\n인터넷 연결을 확인한 뒤 ‘상태 새로고침’을 누르고 이어서 ‘PC에서 새 목업 준비’를 누르세요. 계속 막히면 담당자에게 오류 코드를 전달하세요.",
     IMAGE_SET_BODY_REQUIRED: "지금 원고에 이미지 교체에 필요한 본문이 없습니다.\n원고를 저장한 뒤 ‘상태 새로고침’을 누르고 같은 후보로 다시 교체하세요.",
     IMAGE_SET_BODY_MAPPING_REQUIRED: "지금 본문에서 교체할 그림 네 자리를 모두 찾지 못했습니다.\n본문에 현재 내지 그림 네 장을 각각 한 번씩 넣어 저장한 뒤 ‘상태 새로고침’을 누르고 같은 후보로 다시 교체하세요.",
     IMAGE_SET_BODY_MAPPING_AMBIGUOUS: "지금 본문의 그림 주소가 중복되거나 여러 주소로 지정되어 교체 위치를 확정할 수 없습니다.\n현재 내지 그림 네 장의 주소를 각각 한 번씩 넣어 저장한 뒤 ‘상태 새로고침’을 누르고 같은 후보로 다시 교체하세요.",

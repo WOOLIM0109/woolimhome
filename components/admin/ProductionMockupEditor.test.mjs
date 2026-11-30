@@ -216,6 +216,28 @@ test('blocked swaps show a human reason and a next action; unusable candidates d
  for(const code of ['MOCKUP_SESSION_REVIEW_STALE','MOCKUP_SOURCE_OR_MANUSCRIPT_CHANGED','MOCKUP_IMAGE_INPUTS_CHANGED','MOCKUP_IMAGE_INPUTS_UNVERIFIABLE','MOCKUP_CURRENT_LAYOUT_PROOF_MISMATCH','MOCKUP_PUBLISHED_LOCKED','IMAGE_SET_PUBLISHED_LOCKED'])assert.match(h.exports.productionMockupError(code),/(되돌릴|복구할) 방법은? 없습니다/,code);
 });
 
+for(const [code,reason,detail] of [
+ ['MOCKUP_BRIDGE_SOURCE_CONNECT_TIMEOUT',/사무실 PC가 원본 PPT를.*연결되지 않았습니다/,/세 번 다시 시도/],
+ ['MOCKUP_BRIDGE_SOURCE_DOWNLOAD_STALLED',/원본 PPT를 받던 중 더 이상.*멈췄습니다/,/원본 파일과 만든 이미지는 그대로 유지됩니다/],
+]){
+ test(`${code} explains the download failure and ordered recovery without file details`,()=>{
+  const message=harness().exports.productionMockupError(code);
+  const lines=message.split('\n');
+  assert.equal(lines.length,2);
+  assert.match(lines[0],reason);
+  assert.match(lines[0],detail);
+  assert.doesNotMatch(message,/요청을 처리하지 못했습니다/);
+  assert.match(lines[1],/인터넷 연결을 확인.*‘상태 새로고침’.*‘PC에서 새 목업 준비’.*계속 막히면 담당자에게 오류 코드를 전달하세요/);
+  assert.ok(message.endsWith(` (${code})`));
+  assert.equal(message.split(code).length-1,1);
+  assert.doesNotMatch(message,/http|[\\/]|[^\s]+\.[a-z0-9]{2,}\b/i);
+ });
+}
+
+test('existing title-too-wide error guidance stays unchanged',()=>{
+ assert.equal(harness().exports.productionMockupError('MOCKUP_TITLE_TOO_WIDE'),'제목이 표시 영역을 벗어납니다.\n문구를 줄이거나 보조 제목 표시를 꺼 주세요. 이어서 ‘제목 미리보기 만들기’를 누르세요. (MOCKUP_TITLE_TOO_WIDE)');
+});
+
 test('failed requests disclose that they cannot resume and direct staff to an available new-request button',async()=>{
  const h=harness();await h.open(state({sessions:[session({status:'failed',errorCode:'MOCKUP_IMAGE_INPUTS_CHANGED',images:[],snapshotHash:null})]}));
  assert.match(words(h.tree),/이 준비 요청을 다시 진행할 방법은 없습니다/);assert.doesNotMatch(words(h.tree),/‘이 준비 요청 취소’ 후/);
