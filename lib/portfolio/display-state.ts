@@ -8,6 +8,11 @@ export function portfolioDisplayState(item: {
   const reason = item.review_note || "";
   const missing = reason.match(/MISSING_FONTS:.*?(?:fonts:|글꼴[:：])\s*(.+)/i)?.[1]?.replace(/\.\s*$/, "");
   const fonts = Array.isArray(metadata.missingFonts) ? metadata.missingFonts.map(String).join(", ") : missing;
+  const imageSet = metadata.portfolioImageSet && typeof metadata.portfolioImageSet === "object"
+    ? metadata.portfolioImageSet as Record<string, unknown> : null;
+  if (item.status === "draft_waiting" && metadata.generated == null && typeof imageSet?.activeSetId === "string") {
+    return { label: "본문 작성 대기", detail: "이미지가 확정되었습니다. ‘글만 다시 쓰기’를 누르면 본문을 작성합니다." };
+  }
   if (item.status === "review_required") return { label: "검수 필요", detail: null };
   if (item.status === "published" || item.status === "approved" || item.status === "scheduled") return null;
   if (/유료 글꼴 미보유:/.test(reason)) return { label: "제외", detail: reason };
