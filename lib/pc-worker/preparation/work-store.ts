@@ -1035,6 +1035,47 @@ export class PreparationWorkStore {
     return immutableCopy({ record, absolutePath }) as ReusableArtifact;
   }
 
+  async removeArtifacts(input: {
+    buildId: string; expectedRevision: number; keys: readonly string[];
+  }): Promise<PreparationBuildRecord> {
+    await this.#assertOwned();
+    await this.#assertCurrentBuild(input.buildId);
+    assertRevision(input.expectedRevision, "expectedRevision");
+    const keys = new Set(input.keys);
+    for (const key of keys) {
+      if (!ARTIFACT_KEY_PATTERN.test(key)) fail("INVALID_ARTIFACT_KEY", "Artifact key is invalid.");
+    }
+    const build = await this.#readMutableBuild(input.buildId);
+    if (build.revision !== input.expectedRevision) {
+      throw new PreparationRevisionConflictError("build", input.expectedRevision, build.revision);
+    }
+    if (Object.values(build.stages).some(stage => stage.artifactKeys.some(key => keys.has(key)))) {
+      fail("ARTIFACT_IN_USE", "Preparation stage artifacts cannot be discarded.");
+    }
+    const artifacts = { ...build.artifacts }, files = new Set<string>();
+    for (const key of keys) {
+      const record = artifacts[key];
+      if (!record) continue;
+      files.add(await this.#artifactAbsolutePath(input.buildId, record.relativePath));
+      delete artifacts[key];
+    }
+    if (Object.keys(artifacts).length === Object.keys(build.artifacts).length) return immutableCopy(build);
+    // Commit the ledger first: an interrupted cleanup must never leave a key
+    // pointing to a removed sidecar, which would make the work appear corrupt.
+    const next = await this.#writeBuild({ ...build, artifacts, revision: build.revision + 1, updatedAt: nowIso(this.#now) });
+    const retainedPaths = new Set(Object.values(artifacts).map(record => normalizeArtifactRelativePath(record.relativePath).toLowerCase()));
+    const cleanup = await Promise.allSettled([...files].map(async file => {
+      if (retainedPaths.has(path.relative(this.#artifactRoot(input.buildId), file).split(path.sep).join("/").toLowerCase())) return;
+      try { await unlink(file); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }));
+    if (cleanup.some(result => result.status === "rejected")) {
+      fail("ARTIFACT_CLEANUP_FAILED", "되돌리기는 끝났지만, 쓰지 않는 로컬 파일을 치우지 못했습니다.");
+    }
+    return next;
+  }
+
   async #assertPriorStagesReusable(build: MutableBuildRecord, stage: PreparationStage) {
     const stageIndex = PREPARATION_STAGE_ORDER.indexOf(stage);
     for (let index = 0; index < stageIndex; index += 1) {

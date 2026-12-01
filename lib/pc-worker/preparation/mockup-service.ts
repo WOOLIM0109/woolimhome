@@ -449,11 +449,60 @@ async function titleReview(store: PreparationWorkStore, input: MockupIdentity, c
     && await imageValid(store, input, board.final, baseFingerprint, 1, { width: 1080, height: 1080 }));
   return { available: Boolean(legacy && board), revision: state?.revision ?? null, baseFingerprint, legacyTitle: legacy?.title ?? "",
     title: state?.title ?? { main: "", sub: "", showSub: false, style: "bold" }, stale,
-    holds: [...current.holds, ...(stale ? ["MOCKUP_TITLE_BASE_CHANGED"] : [])], draft, final, active,
+    holds: [...current.holds], draft, final, active,
     activeTitle: active ? state!.activeTitle : null, legacyFinalAvailable, localOnly: true };
 }
 export async function getLocalMockupTitleReview(input: MockupIdentity) {
   return locked(input, async store => titleReview(store, input, await titleContext(store, input)));
+}
+async function activeTitleDraft(store: PreparationWorkStore, input: MockupIdentity, state: LocalMockupTitleState) {
+  const active = state.active!;
+  if (await imageValid(store, input, state.draft, active.inputFingerprint, .5, { width: 1080, height: 1080 })) return state.draft;
+  // Saving another title clears the draft pointer, but immutable, ledgered
+  // drafts remain available. Restore the confirmed title's proof without
+  // rerendering or weakening production snapshot verification.
+  const build = await store.readBuild(input.buildId);
+  for (const key of Object.keys(build.artifacts)) {
+    if (!/^mockup-title:[a-f0-9-]{36}:manifest$/.test(key)) continue;
+    const manifest = await store.getReusableArtifact(input.buildId, key);
+    if (!manifest || manifest.record.bytes > 2 * 1024 * 1024) continue;
+    let data;
+    try { data = JSON.parse((await readFile(manifest.absolutePath)).toString("utf8")); } catch { continue; }
+    if (!data || data.version !== LOCAL_MOCKUP_TITLE_VERSION || data.baseRender?.scale !== .5
+      || data.inputFingerprint !== active.inputFingerprint || data.baseFingerprint !== active.baseFingerprint
+      || data.overlayFingerprint !== active.overlayFingerprint || !equal(data.title, state.activeTitle)) continue;
+    const imageKey = key.replace(/:manifest$/, ":image"), imageRecord = build.artifacts[imageKey];
+    if (!imageRecord) continue;
+    const draft: MockupTitleImage = { artifactKey: imageKey, sha256: imageRecord.sha256,
+      debugArtifactKey: imageKey, debugHash: imageRecord.sha256, manifestArtifactKey: key, manifestHash: manifest.record.sha256,
+      inputFingerprint: active.inputFingerprint, renderFingerprint: renderFingerprint(active.inputFingerprint, .5),
+      scale: .5, width: 540, height: 540, baseFingerprint: active.baseFingerprint,
+      overlayFingerprint: active.overlayFingerprint, createdAt: imageRecord.recordedAt };
+    if (await imageValid(store, input, draft, active.inputFingerprint, .5, { width: 1080, height: 1080 })) return draft;
+  }
+  return null;
+}
+export async function discardLocalMockupTitle(input: MockupIdentity & { expectedRevision: number | null }) {
+  return locked(input, async store => {
+    const current = await titleContext(store, input);
+    titleRevision(current.state, input.expectedRevision);
+    const state = current.state;
+    let restored: LocalMockupTitleState | null = null;
+    if (state?.active && state.activeTitle) {
+      restored = { ...state, title: state.activeTitle, baseFingerprint: state.active.baseFingerprint,
+        draft: await activeTitleDraft(store, input, state), final: state.active };
+      if (!equal(restored, state)) {
+        restored.revision += 1;
+        await artifact(store, input, TITLE_STATE_KEY, "json", JSON.stringify(restored));
+      }
+    }
+    const retained = new Set(restored ? [TITLE_STATE_KEY, ...[restored.active, restored.draft].flatMap(image => image
+      ? [image.artifactKey, image.debugArtifactKey, image.manifestArtifactKey] : [])] : []);
+    const build = await store.readBuild(input.buildId);
+    await store.removeArtifacts({ buildId: input.buildId, expectedRevision: build.revision,
+      keys: Object.keys(build.artifacts).filter(key => (key === TITLE_STATE_KEY || /^mockup-title:[a-f0-9-]{36}:(image|manifest)$/.test(key)) && !retained.has(key)) });
+    return titleReview(store, input, { ...current, state: restored });
+  });
 }
 export async function saveLocalMockupTitle(input: MockupIdentity & {
   expectedRevision: number | null; expectedBaseFingerprint: string; title: unknown;

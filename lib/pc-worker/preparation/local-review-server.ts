@@ -4,6 +4,7 @@ import { lstat, open, readFile, realpath } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import type { Socket } from "node:net";
+import { THUMBNAIL_TITLE_REJECTED_CHARACTER_PATTERN } from "../../portfolio/thumbnail-title-overlay.ts";
 import {
   approveLocalRedactionSlide,
   archiveSavedLocalRedactions,
@@ -15,6 +16,7 @@ import {
 } from "./redaction-service.ts";
 import {
   confirmLocalMockupTitle,
+  discardLocalMockupTitle,
   getLocalMockupReview,
   getLocalMockupTitleReview,
   getVerifiedProductionMockupDescriptor,
@@ -579,6 +581,7 @@ function renderMockupHtml(productionBridge = false, preparationReview = false) {
   <label class="check title-confirm"><input id="mockup-title-confirmed" type="checkbox"> 업체명만 보고 추측하지 않고 이 작업물명을 직접 확인함</label>
   <p id="minimum-slides" class="minimum-note"></p>
   <div class="mockup-actions"><button id="initialize-mockups" class="primary-action" type="button" disabled>배정 만들기</button><button id="save-assignments" type="button" hidden disabled>배정표 저장</button><button id="render-draft" type="button" disabled>초안 만들기 · 0.5배</button><button id="render-final" class="primary-action" type="button" disabled>최종본 만들기 · 1배</button><label class="debug-toggle"><input id="show-debug" type="checkbox"> 검사용 슬롯·원본 번호·기준선 보기</label></div>
+  <p id="mockup-render-reason" class="section-help" role="status"></p>
   <p class="local-only-note">버튼을 누른 작업만 PC 내부에 기록됩니다. 새 장표 준비 요청은 아직 자동 처리와 연결되지 않았으며 기록만 남기고 워커 실행·외부 전송은 하지 않습니다.</p>
 </section>
 <section class="thumbnail-title-editor" aria-labelledby="thumbnail-title-heading">
@@ -590,7 +593,7 @@ function renderMockupHtml(productionBridge = false, preparationReview = false) {
     <label class="field"><span>보조 제목 · 브랜드명(선택)</span><input id="thumbnail-sub-title" type="text" maxlength="60" autocomplete="off" placeholder="예: 광양시민의 날" disabled><small>작게 표시할 문구입니다. 숨기면 썸네일에 노출되지 않습니다.</small></label>
     <label class="check"><input id="thumbnail-show-sub" type="checkbox" disabled> 보조 제목 표시</label>
   </div>
-  <div class="mockup-actions thumbnail-title-actions"><button id="save-thumbnail-title" type="button" disabled>제목 저장</button><button id="preview-thumbnail-title" type="button" disabled>제목 초안 미리보기</button><button id="render-thumbnail-title" type="button" disabled>제목 최종본 만들기</button><button id="refresh-thumbnail-title" type="button" disabled>최신 상태 다시 확인</button></div>
+  <div class="mockup-actions thumbnail-title-actions"><button id="save-thumbnail-title" type="button" disabled>제목 저장</button><button id="preview-thumbnail-title" type="button" disabled>제목 초안 미리보기</button><button id="render-thumbnail-title" type="button" disabled>제목 최종본 만들기</button><button id="refresh-thumbnail-title" type="button" disabled>최신 상태 다시 확인</button><button id="mockup-title-discard" type="button" disabled>제목 편집 되돌리기</button></div>
   <div class="thumbnail-title-previews"><article><h3>수정 중인 제목 후보</h3><div id="thumbnail-title-candidate" class="thumbnail-title-frame"></div></article><article><h3>이전에 로컬 확정한 썸네일</h3><div id="thumbnail-title-active" class="thumbnail-title-frame"></div></article></div>
   <div class="thumbnail-title-confirm"><label class="check"><input id="thumbnail-title-inspected" type="checkbox" disabled> 현재 제목 최종본을 열어 잘림·오탈자·브랜드 노출을 확인함</label><button id="confirm-thumbnail-title" class="primary-action" type="button" disabled>이 제목으로 로컬 확정</button></div>
   <p class="section-help">확정 전에는 이전 확정본이 유지됩니다. 아래의 기존 5개 목업은 제목 편집과 별도로 보존됩니다.</p>
@@ -867,6 +870,21 @@ function publicMockupReview(review: LocalMockupReview) {
   };
 }
 
+function publicMockupTitleHold(hold: string) {
+  const messages: Record<string, string> = {
+    MOCKUP_NOT_INITIALIZED: "작업물명을 확인하고 배정표를 먼저 만들어 주세요.",
+    EMPTY_SLOT: "비어 있는 슬롯에 장표를 배정하고 배정표를 저장해 주세요.",
+    SLIDE_NOT_APPROVED: "배정된 장표의 가림본을 확인하고 승인해 주세요.",
+    REDACTION_CHANGED: "배정 후 가림본이 바뀌었습니다. 배정표를 다시 저장해 주세요.",
+    DUPLICATE_SLIDE: "같은 목업 안의 중복 장표를 바꾸고 배정표를 저장해 주세요.",
+    DUPLICATE_IMAGE: "같은 목업 안의 중복 이미지를 바꾸고 배정표를 저장해 주세요.",
+  };
+  const code = hold.split(":", 1)[0];
+  return Object.hasOwn(messages, code)
+    ? { kind: code, message: messages[code] }
+    : { kind: "MOCKUP_HOLD", message: "현재 장표 배정·가림 승인 또는 이전 제작 상태를 확인해야 합니다." };
+}
+
 function publicMockupTitleReview(review: Awaited<ReturnType<typeof getLocalMockupTitleReview>>) {
   const title = (value: typeof review.title) => ({
     main: safeString(value.main, 40),
@@ -887,7 +905,7 @@ function publicMockupTitleReview(review: Awaited<ReturnType<typeof getLocalMocku
     legacyTitle: safeString(review.legacyTitle, 200),
     title: title(review.title),
     stale: review.stale,
-    holds: review.holds.map(() => "현재 장표 배정·가림 승인 또는 이전 제작 상태를 확인해야 합니다."),
+    holds: review.holds.map(publicMockupTitleHold),
     draft: image(review.draft),
     final: image(review.final),
     active: image(review.active),
@@ -1001,12 +1019,29 @@ function redactionError(error: unknown) {
   return { status: 500, error: "로컬 가림 작업을 안전하게 처리하지 못했습니다." };
 }
 
+function productionError(error: unknown, staging = false) {
+  const rawCode = error instanceof Error
+    ? ("code" in error && typeof error.code === "string" ? error.code : error.message).split(":", 1)[0]
+    : "";
+  // Only a fixed token is public; never include an error's detail or path.
+  if (/^(?:MOCKUP|PRODUCTION|IMAGE_SET)_[A-Z0-9_]+$/.test(rawCode)) {
+    return { status: 409, error: rawCode };
+  }
+  if (staging) {
+    if (rawCode === "BODY_TOO_LARGE") return { status: 413, error: "관리자 검토용 전송을 완료하지 못했습니다. 기존 운영 이미지는 그대로이며 자동 재시도하지 않습니다." };
+    if (rawCode === "INVALID_BODY") return { status: 400, error: "최종 5장 확인과 전송 요청 내용을 확인해 주세요." };
+    return { status: 500, error: "관리자 검토용 전송을 완료하지 못했습니다. 기존 운영 이미지는 그대로이며 자동 재시도하지 않습니다." };
+  }
+  return { status: 409, error: "현재 확정된 최종 5장을 준비하지 못했습니다. 장표·가림·제목 확정을 다시 확인해 주세요." };
+}
+
 function mockupError(error: unknown) {
   const rawCode = error instanceof Error
     ? (("code" in error && typeof error.code === "string" ? error.code : error.message).split(":", 1)[0])
     : "";
   if (rawCode === "BODY_TOO_LARGE") return { status: 413, error: "목업 요청이 허용된 크기를 넘었습니다." };
   if (rawCode === "INVALID_BODY") return { status: 400, error: "목업 요청 내용을 다시 확인해 주세요." };
+  if (rawCode === "ARTIFACT_CLEANUP_FAILED") return { status: 500, error: "제목 편집 되돌리기는 끝났지만, 쓰지 않는 로컬 파일 하나를 치우지 못했습니다. 최신 상태를 다시 확인해 주세요." };
   if (rawCode === "MOCKUP_TITLE_REQUIRED") return { status: 400, error: "크게 표시할 메인 제목을 입력해 주세요." };
   if (rawCode === "MOCKUP_TITLE_TOO_WIDE") return { status: 400, error: "제목이 안전한 영역을 넘습니다. 문구를 조금 짧게 줄여 주시거나 보조 제목 표시를 꺼 주세요. 기존 완성본은 유지됩니다." };
   if (rawCode === "MOCKUP_TITLE_UNSUPPORTED_GLYPH") return { status: 400, error: "현재 글꼴로 표시할 수 없는 문자가 있습니다. 이모지·특수문자를 확인해 주세요." };
@@ -1016,7 +1051,7 @@ function mockupError(error: unknown) {
   if (["MOCKUP_TITLE_FINAL_REQUIRED", "MOCKUP_TITLE_CONFIRMATION_REQUIRED", "MOCKUP_TITLE_FINAL_MISMATCH"].includes(rawCode)) return { status: 409, error: "현재 제목의 최종본을 열어 확인한 뒤 로컬 확정해 주세요." };
   if (rawCode === "MOCKUP_WORK_TITLE_REQUIRED") return { status: 400, error: "문서 내용을 확인한 정확한 작업물명을 입력해 주세요." };
   if (rawCode === "MOCKUP_REVISION_CONFLICT") return { status: 409, error: "다른 배정 내용이 먼저 저장됐습니다. 화면을 다시 열어 확인해 주세요." };
-  if (rawCode === "MOCKUP_ASSIGNMENT_HELD") return { status: 409, error: "비어 있거나 중복되거나 가림 승인이 끝나지 않은 슬롯이 있어 목업을 만들 수 없습니다." };
+  if (rawCode === "MOCKUP_ASSIGNMENT_HELD") return { status: 409, error: "배정표의 보류 사유를 확인해 주세요. 가림본 변경 후에는 배정표를 다시 저장해야 목업을 만들 수 있습니다." };
   if (rawCode === "MOCKUP_DRAFT_REQUIRED") return { status: 409, error: "같은 배정표로 저해상도 초안을 먼저 만들어 확인해 주세요." };
   if (rawCode === "MOCKUP_NOT_INITIALIZED") return { status: 409, error: "작업물명을 확인하고 배정 만들기를 먼저 눌러 주세요." };
   if (rawCode === "MOCKUP_ASPECT_UNSUPPORTED") return { status: 409, error: "이 원본 규격에 등록된 승인 목업 세트가 없습니다." };
@@ -1117,7 +1152,7 @@ function mockupApiRoute(pathname: string) {
 }
 
 function mockupTitleApiRoute(pathname: string) {
-  const match = /^\/api\/mockups\/title(?:\/(save|render|confirm))?$/.exec(pathname);
+  const match = /^\/api\/mockups\/title(?:\/(save|render|confirm|discard))?$/.exec(pathname);
   return match ? { action: match[1] ?? "read" } : null;
 }
 
@@ -1129,6 +1164,11 @@ async function handleMockupTitlePost(input: {
 }) {
   const body = await readPostJson(input.request);
   const identity = { root: input.root, buildId: input.buildId };
+  if (input.action === "discard") {
+    assertOnlyKeys(body, ["expectedRevision"]);
+    return discardLocalMockupTitle({ ...identity,
+      expectedRevision: body.expectedRevision === null ? null : bodyRevision(body.expectedRevision) });
+  }
   const expectedBaseFingerprint = boundedText(body.expectedBaseFingerprint, 64);
   if (!SHA256_PATTERN.test(expectedBaseFingerprint)) fail("INVALID_BODY", "제목 편집 기준이 올바르지 않습니다.");
   if (input.action === "save") {
@@ -1384,7 +1424,12 @@ export async function startLocalReviewServer(
   await readLedger(root, input.buildId);
   if (input.carryStoreRoot) await archiveSavedLocalRedactions({ root, buildId: input.buildId, carryStoreRoot: input.carryStoreRoot });
   const editorClient = await readFile(new URL("./redaction-editor-client.mjs", import.meta.url));
-  const mockupClient = await readFile(new URL("./mockup-editor-client.mjs", import.meta.url));
+  // Serialize the server's rejection set into the same script. The offline
+  // runtime packages this client as an asset, without a separate module graph.
+  const mockupClient = Buffer.concat([
+    Buffer.from(`const THUMBNAIL_TITLE_REJECTED_CHARACTER_PATTERN = ${THUMBNAIL_TITLE_REJECTED_CHARACTER_PATTERN.toString()};\n`),
+    await readFile(new URL("./mockup-editor-client.mjs", import.meta.url)),
+  ]);
   const productionClient = bridge ? await readFile(new URL("./production-bridge-client.mjs", import.meta.url)) : null;
   const preparationClient = preparation ? await readFile(new URL("./preparation-review-client.mjs", import.meta.url)) : null;
   if (preparationClient && preparationClient.length > 128 * 1024) fail("INVALID_EDITOR_ASSET", "준비 검수 화면이 올바르지 않습니다.");
@@ -1737,12 +1782,8 @@ export async function startLocalReviewServer(
               sendJson(response, 200, { sessionId: bridge.sessionId, staged: true });
             } finally { staging = false; }
           } catch (error) {
-            const raw = error instanceof Error ? (("code" in error && typeof error.code === "string" ? error.code : error.message).split(":", 1)[0]) : "";
-            const status = raw === "BODY_TOO_LARGE" ? 413 : raw === "INVALID_BODY" ? 400
-              : raw.startsWith("PRODUCTION_SNAPSHOT_") || raw.startsWith("MOCKUP_") ? 409 : 500;
-            sendJson(response, status, { error: status === 409 ? "확인 이후 목업이 바뀌었거나 미완료입니다. 최종 5장을 다시 확인해 주세요."
-              : status === 400 ? "최종 5장 확인과 전송 요청 내용을 확인해 주세요."
-              : "관리자 검토용 전송을 완료하지 못했습니다. 기존 운영 이미지는 그대로이며 자동 재시도하지 않습니다." });
+            const safe = productionError(error, true);
+            sendJson(response, safe.status, { error: safe.error });
           }
           return;
         }
@@ -1791,7 +1832,7 @@ export async function startLocalReviewServer(
         ? 409
         : 500;
       if (!response.headersSent && pathname.startsWith("/api/")) {
-        const safe = pathname.startsWith("/api/preparation-review") ? preparationError(error) : pathname.startsWith("/api/production/") ? { status: 409, error: "현재 확정된 최종 5장을 준비하지 못했습니다. 장표·가림·제목 확정을 다시 확인해 주세요." }
+        const safe = pathname.startsWith("/api/preparation-review") ? preparationError(error) : pathname.startsWith("/api/production/") ? productionError(error)
           : pathname.startsWith("/api/mockups") ? mockupError(error) : redactionError(error);
         sendJson(response, safe.status, { error: safe.error });
       } else if (!response.headersSent) send(response, status, "text/plain; charset=utf-8", "로컬 검토 자료를 안전하게 읽지 못했습니다.");

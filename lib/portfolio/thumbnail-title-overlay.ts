@@ -7,6 +7,8 @@ import sharp, { type OverlayOptions } from "sharp";
 export const THUMBNAIL_TITLE_OVERLAY_VERSION = "thumbnail-title-overlay-v1" as const;
 export const THUMBNAIL_TITLE_MAX_MAIN_CHARACTERS = 40;
 export const THUMBNAIL_TITLE_MAX_SUB_CHARACTERS = 60;
+/** Also served to the local editor; keep the server and browser rejection set identical. */
+export const THUMBNAIL_TITLE_REJECTED_CHARACTER_PATTERN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\uFE00-\uFE0F]/u;
 export type ThumbnailTitleAspectClass = "16:9" | "a4_landscape" | "a4_portrait" | "4:3_portrait";
 export type ThumbnailTitleSpec = Readonly<{
   main: string;
@@ -56,7 +58,7 @@ function normalizeLine(value: unknown, field: "main" | "sub", maximum: number) {
   }
   // Never silently delete newlines, bidi controls, joiners, emoji selectors or
   // unsupported spaces. NFC composes ordinary Korean input before glyph checks.
-  if (/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\uFE00-\uFE0F]/u.test(value)
+  if (THUMBNAIL_TITLE_REJECTED_CHARACTER_PATTERN.test(value)
     || /[^\S ]/u.test(value)) {
     failure("MOCKUP_TITLE_INVALID_CHARACTER", "제목은 줄바꿈·제어문자 없이 한 줄로 입력해 주세요.");
   }
