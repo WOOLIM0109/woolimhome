@@ -75,6 +75,8 @@ import {
 } from "./mockup-only-state";
 import { createStyleRevisionStamp } from "../content-ops/style-revision-rules";
 import { assertLegacyPortfolioImageWriteAllowed } from "./production-image-projection.ts";
+import { readVerifiedProductionImageProof } from "./production-publication.ts";
+import { canonicalHash } from "./production-session.ts";
 
 class PortfolioClaimLost extends Error {
   constructor() {
@@ -265,7 +267,8 @@ type CompletedPortfolioMockup = {
   redactionMode: string;
   confidentialRegions: SensitiveRegion[];
   portfolioMockup: ReturnType<typeof portfolioMockupMetadata>;
-  redactionProof: PortfolioRedactionProof;
+  redactionProof?: PortfolioRedactionProof;
+  verifiedImageSelection?: { setId: string; fingerprint: string; requiredMetadata: Record<string, unknown> };
   localRedactionManifest?: LocalRedactionManifest;
   legacyDraftProgress?: PortfolioDraftProgress;
 };
@@ -354,6 +357,71 @@ function storedPortfolioMockup(metadata: Record<string, unknown>): CompletedPort
   };
 }
 
+function draftMetadata(metadata: unknown): Record<string, unknown> {
+  return metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata as Record<string, unknown> : {};
+}
+
+function hasVerifiedPortfolioSelection(metadata: unknown) {
+  const value = draftMetadata(metadata);
+  return Object.hasOwn(value, "portfolioImageSet") || Object.hasOwn(value, "portfolioThumbnailVersion");
+}
+
+function verifiedDraftSelection(metadata: unknown) {
+  const value = draftMetadata(metadata);
+  return {
+    candidateId: value.candidateId,
+    portfolioImageSet: value.portfolioImageSet,
+    ...(Object.hasOwn(value, "portfolioThumbnailVersion") ? { portfolioThumbnailVersion: value.portfolioThumbnailVersion } : {}),
+    portfolioAssets: value.portfolioAssets,
+    portfolioMockup: value.portfolioMockup,
+  };
+}
+
+async function verifiedStoredPortfolioMockup(
+  item: { id: string; format: string; metadata: unknown; content_review_assets: unknown },
+  admin: ReturnType<typeof contentAdmin>,
+): Promise<CompletedPortfolioMockup> {
+  // An active pointer is not proof. Reuse the same retained worker receipts,
+  // current source binding and exact image-row checks as publication approval.
+  const { set } = await readVerifiedProductionImageProof(item, admin);
+  const metadata = draftMetadata(item.metadata);
+  const indexes = [...new Set(set.assets.flatMap(asset => asset.slideIndexes))];
+  const review = metadata.portfolioReview && typeof metadata.portfolioReview === "object"
+    ? metadata.portfolioReview as PortfolioVisualReview
+    : {
+      suitable: true, confidence: 0, documentType: "비즈니스 문서", industry: "미분류",
+      projectTitle: "", designSummary: "대표가 검토한 확정 목업 이미지", reasons: ["검증된 목업 묶음 승인"],
+      rejectionReasons: [], slideAssessments: [], recommendedSlideIndexes: indexes, sensitiveRegions: [],
+    };
+  return {
+    sourceFingerprint: typeof metadata.portfolioSourceFingerprint === "string" ? metadata.portfolioSourceFingerprint : set.sourceHash,
+    portfolioRuleVersion: typeof metadata.portfolioRuleVersion === "string" ? metadata.portfolioRuleVersion : PORTFOLIO_RULE_VERSION,
+    portfolioGenerationId: typeof metadata.portfolioGenerationId === "string" ? metadata.portfolioGenerationId : set.setId,
+    review,
+    // A verified title-only thumbnail may omit slideIndexes. It is passed to
+    // the writer as the current thumbnail and is never converted or rewritten.
+    assets: metadata.portfolioAssets as GeneratedPortfolioAsset[],
+    redactionMode: typeof metadata.redactionMode === "string" ? metadata.redactionMode : "confidential",
+    confidentialRegions: Array.isArray(metadata.confidentialRegions) ? metadata.confidentialRegions as SensitiveRegion[] : [],
+    portfolioMockup: metadata.portfolioMockup as ReturnType<typeof portfolioMockupMetadata>,
+    verifiedImageSelection: { setId: set.setId, fingerprint: canonicalHash(verifiedDraftSelection(metadata)), requiredMetadata: verifiedDraftSelection(metadata) },
+  };
+}
+
+function ownsDraftMockup(metadata: unknown, mockup: CompletedPortfolioMockup) {
+  return mockup.verifiedImageSelection
+    ? canonicalHash(verifiedDraftSelection(metadata)) === mockup.verifiedImageSelection.fingerprint
+    : ownsPortfolioGeneration(metadata, mockup.portfolioGenerationId, mockup.sourceFingerprint, mockup.portfolioRuleVersion);
+}
+
+function draftMockupRequiredMetadata(mockup: CompletedPortfolioMockup) {
+  return mockup.verifiedImageSelection?.requiredMetadata ?? {
+    portfolioGenerationId: mockup.portfolioGenerationId,
+    portfolioSourceFingerprint: mockup.sourceFingerprint,
+    portfolioRuleVersion: mockup.portfolioRuleVersion,
+  };
+}
+
 function hasCompleteStoredPortfolioAssets(metadata: Record<string, unknown>) {
   if (!Array.isArray(metadata.portfolioAssets) || !metadata.portfolioAssets.every(isGeneratedPortfolioAsset)) return false;
   const assets = metadata.portfolioAssets as GeneratedPortfolioAsset[];
@@ -405,7 +473,7 @@ async function updatePortfolioWorkItemIfOwned(
   input: {
     workItemId: string;
     owns: (metadata: unknown) => boolean;
-    requiredMetadata?: Record<string, string>;
+    requiredMetadata?: Record<string, unknown>;
     values: (metadata: Record<string, unknown>) => Record<string, unknown>;
   },
 ) {
@@ -1785,9 +1853,11 @@ export async function processNextPortfolioDraft(candidateId?: string, options: {
   for (const pendingJob of jobs || []) {
     if (!pendingJob.candidate_id || !pendingJob.work_item_id) continue;
     const { data: protectedWorkItem, error: protectedWorkItemError } = await admin.from("content_work_items")
-      .select("metadata").eq("id", pendingJob.work_item_id).single();
+      .select("id,format,status,metadata,content_review_assets(id,work_item_id,asset_type,public_url,sort_order)").eq("id", pendingJob.work_item_id).single();
     if (protectedWorkItemError) throw new Error(protectedWorkItemError.message);
-    assertLegacyPortfolioImageWriteAllowed(protectedWorkItem.metadata);
+    const verifiedSelection = hasVerifiedPortfolioSelection(protectedWorkItem.metadata);
+    if (!verifiedSelection) assertLegacyPortfolioImageWriteAllowed(protectedWorkItem.metadata);
+    if (protectedWorkItem.status === "published") continue;
     if (Number(pendingJob.attempts || 0) >= Number(pendingJob.max_attempts || 3)) continue;
     const { data: mockupJob, error: mockupError } = await admin.from("content_jobs")
       .select("id,result")
@@ -1800,10 +1870,22 @@ export async function processNextPortfolioDraft(candidateId?: string, options: {
       ? pendingJob.payload as Record<string, unknown>
       : {};
     const savedMetadata = (protectedWorkItem.metadata || {}) as Record<string, unknown>;
-    const frozenMockup = (pendingPayload.recoverStoredMockup === true ? storedPortfolioMockup(savedMetadata) : null)
-      || (manualMockupApprovedAt(savedMetadata) === null ? completedPortfolioMockup(mockupJob?.result) : null);
+    // Activating images never starts writing. Only a manual retry bound to
+    // this exact set can authorize a queued job, including old legacy jobs.
+    if (verifiedSelection && (pendingPayload.recoverStoredMockup !== true
+      || pendingPayload.portfolioImageSetId !== draftMetadata(savedMetadata.portfolioImageSet).activeSetId)) continue;
+    let frozenMockup: CompletedPortfolioMockup | null;
+    try {
+      frozenMockup = verifiedSelection
+        ? await verifiedStoredPortfolioMockup(protectedWorkItem, admin)
+        : (pendingPayload.recoverStoredMockup === true ? storedPortfolioMockup(savedMetadata) : null)
+          || (manualMockupApprovedAt(savedMetadata) === null ? completedPortfolioMockup(mockupJob?.result) : null);
+    } catch (error) {
+      if (!(error instanceof Error) || !/^(MOCKUP|IMAGE_SET|THUMBNAIL)_/.test(error.message)) throw error;
+      frozenMockup = null;
+    }
     if (!frozenMockup) {
-      if (mockupJob || pendingPayload.recoverStoredMockup === true) {
+      if (verifiedSelection || mockupJob || pendingPayload.recoverStoredMockup === true) {
         await holdDraftForRedactionUpgrade(admin, {
           job: {
             id: pendingJob.id,
@@ -1920,15 +2002,16 @@ export async function processNextPortfolioDraft(candidateId?: string, options: {
       .eq("id", job.work_item_id)
       .single();
     if (workItemError) throw new Error(workItemError.message);
-    if (!ownsPortfolioGeneration(
-      workItem.metadata,
-      mockup.portfolioGenerationId,
-      mockup.sourceFingerprint,
-      mockup.portfolioRuleVersion,
-    )) {
+    if (workItem.status === "published" || !ownsDraftMockup(workItem.metadata, mockup)) {
       throw new PortfolioClaimLost();
     }
-    assertLegacyPortfolioImageWriteAllowed(workItem.metadata);
+    if (mockup.verifiedImageSelection) {
+      const { data: currentImages, error: currentImagesError } = await admin.from("content_work_items")
+        .select("id,format,metadata,content_review_assets(id,work_item_id,asset_type,public_url,sort_order)")
+        .eq("id", job.work_item_id).single();
+      if (currentImagesError) throw new Error(currentImagesError.message);
+      await readVerifiedProductionImageProof(currentImages, admin);
+    } else assertLegacyPortfolioImageWriteAllowed(workItem.metadata);
 
     // Complete the exact claimed draft before exposing Gemini output. If a
     // rebuild invalidated the row, this CAS loses and no draft metadata moves.
@@ -1977,15 +2060,17 @@ export async function processNextPortfolioDraft(candidateId?: string, options: {
             appliedBy: "system-portfolio-generation",
           }),
         } : {}),
-        portfolioReview: mockup.review,
-        portfolioAssets: mockup.assets,
-        portfolioSourceFingerprint: mockup.sourceFingerprint,
-        portfolioRuleVersion: mockup.portfolioRuleVersion,
-        portfolioGenerationId: mockup.portfolioGenerationId,
-        redactionMode: mockup.redactionMode,
-        confidentialRegions: mockup.confidentialRegions,
-        redactionProof: mockup.redactionProof,
-        portfolioMockup: mockup.portfolioMockup,
+        ...(!mockup.verifiedImageSelection ? {
+          portfolioReview: mockup.review,
+          portfolioAssets: mockup.assets,
+          portfolioSourceFingerprint: mockup.sourceFingerprint,
+          portfolioRuleVersion: mockup.portfolioRuleVersion,
+          portfolioGenerationId: mockup.portfolioGenerationId,
+          redactionMode: mockup.redactionMode,
+          confidentialRegions: mockup.confidentialRegions,
+          redactionProof: mockup.redactionProof,
+          portfolioMockup: mockup.portfolioMockup,
+        } : {}),
         portfolioStage: "draft_completed",
         validation,
         generatedAt: completedAt,
@@ -1997,11 +2082,7 @@ export async function processNextPortfolioDraft(candidateId?: string, options: {
     }).eq("id", job.work_item_id)
       .eq("status", workItem.status)
       .eq("updated_at", workItem.updated_at)
-      .contains("metadata", {
-        portfolioGenerationId: mockup.portfolioGenerationId,
-        portfolioSourceFingerprint: mockup.sourceFingerprint,
-        portfolioRuleVersion: mockup.portfolioRuleVersion,
-      })
+      .contains("metadata", draftMockupRequiredMetadata(mockup))
       .select("id")
       .maybeSingle();
     if (workUpdateError) throw new Error(workUpdateError.message);
@@ -2094,17 +2175,8 @@ export async function processNextPortfolioDraft(candidateId?: string, options: {
       if (!yieldedJob) return null;
       await updatePortfolioWorkItemIfOwned(admin, {
         workItemId: job.work_item_id,
-        owns: (metadata) => ownsPortfolioGeneration(
-          metadata,
-          mockup.portfolioGenerationId,
-          mockup.sourceFingerprint,
-          mockup.portfolioRuleVersion,
-        ),
-        requiredMetadata: {
-          portfolioGenerationId: mockup.portfolioGenerationId,
-          portfolioSourceFingerprint: mockup.sourceFingerprint,
-          portfolioRuleVersion: mockup.portfolioRuleVersion,
-        },
+        owns: (metadata) => ownsDraftMockup(metadata, mockup),
+        requiredMetadata: draftMockupRequiredMetadata(mockup),
         values: (metadata) => ({
           status: "draft_waiting",
           summary: continuationLimitReached
@@ -2144,17 +2216,8 @@ export async function processNextPortfolioDraft(candidateId?: string, options: {
     if (!failedJob) return null;
     await updatePortfolioWorkItemIfOwned(admin, {
       workItemId: job.work_item_id,
-      owns: (metadata) => ownsPortfolioGeneration(
-        metadata,
-        mockup.portfolioGenerationId,
-        mockup.sourceFingerprint,
-        mockup.portfolioRuleVersion,
-      ),
-      requiredMetadata: {
-        portfolioGenerationId: mockup.portfolioGenerationId,
-        portfolioSourceFingerprint: mockup.sourceFingerprint,
-        portfolioRuleVersion: mockup.portfolioRuleVersion,
-      },
+      owns: (metadata) => ownsDraftMockup(metadata, mockup),
+      requiredMetadata: draftMockupRequiredMetadata(mockup),
       values: (metadata) => ({
         status: "draft_waiting",
         summary: "포트폴리오 디자인은 완료되었지만 본문 생성은 관리자 확인이 필요합니다.",
@@ -2456,11 +2519,12 @@ export async function retryPortfolioDraft(workItemId: string) {
   await assertPortfolioRestartApproved();
   const admin = contentAdmin();
   const { data: workItem, error } = await admin.from("content_work_items")
-    .select("id,format,status,metadata,updated_at")
+    .select("id,format,status,metadata,updated_at,content_review_assets(id,work_item_id,asset_type,public_url,sort_order)")
     .eq("id", workItemId)
     .single();
   if (error) throw new Error(error.message);
-  assertLegacyPortfolioImageWriteAllowed(workItem.metadata);
+  const verifiedSelection = hasVerifiedPortfolioSelection(workItem.metadata);
+  if (!verifiedSelection) assertLegacyPortfolioImageWriteAllowed(workItem.metadata);
   if (workItem.format !== "portfolio") {
     throw new Error("포트폴리오 작업만 본문을 다시 생성할 수 있습니다.");
   }
@@ -2475,6 +2539,8 @@ export async function retryPortfolioDraft(workItemId: string) {
   };
   const candidateId = metadata.candidateId;
   if (!candidateId) return null;
+  const verifiedMockup = verifiedSelection ? await verifiedStoredPortfolioMockup(workItem, admin) : null;
+  const draftGenerationId = verifiedMockup?.portfolioGenerationId ?? metadata.portfolioGenerationId;
   const now = new Date().toISOString();
   const { data: existingJob, error: existingError } = await admin.from("content_jobs")
     .select("id,status,updated_at,payload")
@@ -2486,7 +2552,7 @@ export async function retryPortfolioDraft(workItemId: string) {
     return { workItemId, candidateId, status: "creating", alreadyRunning: true };
   }
   if (!existingJob) {
-    if (!hasCompleteStoredPortfolioAssets(metadata)) {
+    if (!verifiedMockup && !hasCompleteStoredPortfolioAssets(metadata)) {
       throw new Error("완성된 목업 이미지가 없어 본문 작업을 새로 만들 수 없습니다.");
     }
     const queueState = portfolioDraftQueueState(geminiRuntimeStatus());
@@ -2512,7 +2578,8 @@ export async function retryPortfolioDraft(workItemId: string) {
       job_type: "draft",
       ...queueState,
       attempts: 0,
-      payload: { portfolioGenerationId: metadata.portfolioGenerationId, recoverStoredMockup: true },
+      payload: { portfolioGenerationId: draftGenerationId, recoverStoredMockup: true,
+        ...(verifiedMockup ? { portfolioImageSetId: verifiedMockup.verifiedImageSelection!.setId } : {}) },
       result: { manuallyRetriedAt: now },
       updated_at: now,
     });
@@ -2526,6 +2593,25 @@ export async function retryPortfolioDraft(workItemId: string) {
     }
     return { workItemId, candidateId, status: queueState.status, stage: "design_completed" };
   }
+  const { data: claimedWorkItem, error: claimError } = await admin.from("content_work_items").update({
+    status: "creating",
+    summary: "포트폴리오 디자인은 그대로 유지하고 Gemini 본문만 다시 생성합니다.",
+    review_note: null,
+    metadata: {
+      ...metadata,
+      portfolioStage: "design_completed",
+      draftRetryAt: null,
+      draftLastErrorCode: null,
+    },
+    updated_at: now,
+  }).eq("id", workItemId)
+    .eq("status", workItem.status)
+    .eq("updated_at", workItem.updated_at)
+    .neq("status", "published")
+    .select("id")
+    .maybeSingle();
+  if (claimError) throw new Error(claimError.message);
+  if (!claimedWorkItem) throw new PortfolioRebuildConflict();
   const { data: resetJob, error: resetError } = await admin.from("content_jobs").update({
     status: "queued",
     attempts: 0,
@@ -2536,8 +2622,9 @@ export async function retryPortfolioDraft(workItemId: string) {
     error_message: null,
     payload: {
       ...(existingJob.payload && typeof existingJob.payload === "object" ? existingJob.payload as Record<string, unknown> : {}),
-      portfolioGenerationId: metadata.portfolioGenerationId,
+      portfolioGenerationId: draftGenerationId,
       recoverStoredMockup: true,
+      ...(verifiedMockup ? { portfolioImageSetId: verifiedMockup.verifiedImageSelection!.setId } : {}),
     },
     result: { manuallyRetriedAt: now },
     updated_at: now,
@@ -2575,18 +2662,6 @@ export async function retryPortfolioDraft(workItemId: string) {
     if (clearError) throw new Error(clearError.message);
   }
 
-  await admin.from("content_work_items").update({
-    status: "creating",
-    summary: "포트폴리오 디자인은 그대로 유지하고 Gemini 본문만 다시 생성합니다.",
-    review_note: null,
-    metadata: {
-      ...metadata,
-      portfolioStage: "design_completed",
-      draftRetryAt: null,
-      draftLastErrorCode: null,
-    },
-    updated_at: now,
-  }).eq("id", workItemId);
   return processNextPortfolioDraft(candidateId);
 }
 

@@ -146,17 +146,24 @@ export function preparePortfolioImageSetCommit(snapshot: PortfolioImageSetSnapsh
   // rebind an older manuscript. Other import callers keep their revision gate.
   if ((snapshot.updated_at !== input.expectedUpdatedAt && input.imageInputsVerified !== true)
     || previousSetId !== input.expectedActiveSetId) fail("IMAGE_SET_REVISION_CONFLICT");
-  const generated = object(metadata.generated);
-  if (typeof generated.bodyHtml !== "string") fail("IMAGE_SET_BODY_REQUIRED");
-  const bodyHtml = swapImageSetBodySources(generated.bodyHtml, currentBodyUrls(metadata), set.assets.slice(1).map(a => a.url));
-  const nextGenerated = { ...generated, bodyHtml };
-  const style = object(metadata.styleRevision);
-  // Carry only an existing matching stamp; never certify stale or incomplete
-  // editorial work, and never import an AI module or enqueue an AI operation.
-  const nextStyle = style.version === FRIENDLY_STYLE_VERSION && style.fingerprint === styleRevisionFingerprint(generated)
-    ? { ...style, fingerprint: styleRevisionFingerprint(nextGenerated) } : style;
+  // Images are approved before writing. Only an absent manuscript may skip
+  // source mapping; a present but malformed manuscript must still fail closed.
+  const generated = metadata.generated == null ? null : object(metadata.generated);
+  let manuscriptUpdate: Record<string, unknown> = {};
+  if (generated) {
+    if (typeof generated.bodyHtml !== "string") fail("IMAGE_SET_BODY_REQUIRED");
+    const bodyHtml = swapImageSetBodySources(generated.bodyHtml, currentBodyUrls(metadata), set.assets.slice(1).map(a => a.url));
+    const nextGenerated = { ...generated, bodyHtml };
+    const style = object(metadata.styleRevision);
+    // Carry only an existing matching stamp; never certify stale or incomplete
+    // editorial work, and never import an AI module or enqueue an AI operation.
+    const nextStyle = style.version === FRIENDLY_STYLE_VERSION && style.fingerprint === styleRevisionFingerprint(generated)
+      ? { ...style, fingerprint: styleRevisionFingerprint(nextGenerated) } : style;
+    manuscriptUpdate = { generated: nextGenerated,
+      ...(metadata.styleRevision !== undefined ? { styleRevision: nextStyle } : {}) };
+  }
   const nextMetadata: Record<string, unknown> = {
-    ...metadata, generated: nextGenerated,
+    ...metadata, ...manuscriptUpdate,
     portfolioAssets: set.assets,
     portfolioImageSet: { version: 1, activeSetId: set.setId, previousSetId, manifestHash: set.approval.manifestHash,
       activatedAt: input.activatedAt, activatedBy: input.actor, operation: input.operation ?? "activate" },
@@ -165,13 +172,12 @@ export function preparePortfolioImageSetCommit(snapshot: PortfolioImageSetSnapsh
       selectedSlideIndexes: [...new Set(set.assets.flatMap(a => a.slideIndexes))], imageSetId: set.setId },
     manualMockupOverride: { ...object(metadata.manualMockupOverride), kind: "verified_image_set", approvedAt: set.approval.approvedAt,
       approvedBy: set.approval.approvedBy, imageSetId: set.setId },
-    ...(metadata.styleRevision !== undefined ? { styleRevision: nextStyle } : {}),
   };
   // A title edit is bound to one immutable base set. A new complete set starts
   // its own title history; never carry an old-base thumbnail pointer forward.
   delete nextMetadata.portfolioThumbnailVersion;
-  // Bind the write to the manuscript just mapped above. The generation-time
-  // timestamp may be old; a change after this read must still fail the CAS.
+  // Bind the write to the current snapshot. The generation-time timestamp
+  // may be old; a change after this read must still fail the CAS.
   return { workItemId: snapshot.id, expectedUpdatedAt: snapshot.updated_at, expectedActiveSetId: input.expectedActiveSetId,
     expectedMetadata: structuredClone(metadata), nextMetadata, set, operation: input.operation ?? "activate", activatedBy: input.actor, activatedAt: input.activatedAt };
 }

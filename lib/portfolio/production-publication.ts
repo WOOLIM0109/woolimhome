@@ -13,11 +13,11 @@ function fail(code: string): never { throw new Error(code); }
 const same = (a: unknown, b: unknown) => canonicalHash(a) === canonicalHash(b);
 const indexes = (values: readonly number[]) => [...new Set(values)].sort((a, b) => a - b);
 
-/** A new-source equivalent of the legacy COM/job proof, NOT a bypass flag.
+/** A retained-source equivalent of the legacy COM/job proof.
  * This function only accepts a service-role-read ACTIVATED worker session and
  * exact immutable set, plus the current download source binding. Browser
  * pointers alone cannot create proof. No bytes/text/state are changed here. */
-export function validateVerifiedProductionPublication(
+export function validateVerifiedProductionImageProof(
   item: PublicationItem, manifests: ProductionImageManifestRows, evidence: ProductionPublicationEvidence,
 ) {
   projectProductionPortfolioImages([item], manifests);
@@ -52,6 +52,14 @@ export function validateVerifiedProductionPublication(
     || mockup.templateSetId !== set.suiteId || mockup.templateVersion !== set.templateVersion
     || !Array.isArray(selected) || selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length
     || !same(indexes(selected), indexes(set.assets.flatMap(asset => asset.slideIndexes)))) fail("MOCKUP_CURRENT_LAYOUT_PROOF_MISMATCH");
+  return { set, descriptor };
+}
+
+export function validateVerifiedProductionPublication(
+  item: PublicationItem, manifests: ProductionImageManifestRows, evidence: ProductionPublicationEvidence,
+) {
+  const { set } = validateVerifiedProductionImageProof(item, manifests, evidence);
+  const metadata = plainObject(item.metadata);
   // Every asset's approved template, source indices, dimensions and geometry
   // were validated above, including title provenance from the BASE thumbnail.
   // The title-only thumbnail manifest intentionally contains no BODY fields.
@@ -80,10 +88,10 @@ export function validateVerifiedProductionPublication(
   return [...new Set(issues)];
 }
 
-/** Called only from an authenticated single-item publication approval. Unlike
- * image-list projection this additionally rechecks the current source record.
- * Missing retained evidence fails closed; it never starts a job or an API call. */
-export async function readVerifiedProductionPublicationIssues(item: PublicationItem, admin: Pick<SupabaseClient, "from">) {
+/** Shared by explicit draft retries, the claimed writer and publication
+ * approval. Unlike image-list projection this rechecks the current source.
+ * Missing retained evidence fails closed; this only reads retained records. */
+export async function readVerifiedProductionImageProof(item: PublicationItem, admin: Pick<SupabaseClient, "from">) {
   const setId = activePortfolioImageSetId(item.metadata);
   if (!setId) fail("MOCKUP_ACTIVE_SOURCE_PROOF_REQUIRED");
   const [manifests, sessionResult] = await Promise.all([
@@ -98,5 +106,11 @@ export async function readVerifiedProductionPublicationIssues(item: PublicationI
     .eq("candidate_id", session.candidate_id).eq("job_type", "download").eq("status", "completed")
     .order("created_at", { ascending: false }).limit(1);
   if (error || !downloads?.[0]) fail("MOCKUP_PUBLICATION_SOURCE_EVIDENCE_MISSING");
-  return validateVerifiedProductionPublication(item, manifests, { session, currentSource: downloads[0].result });
+  const evidence = { session, currentSource: downloads[0].result };
+  return { ...validateVerifiedProductionImageProof(item, manifests, evidence), manifests, evidence };
+}
+
+export async function readVerifiedProductionPublicationIssues(item: PublicationItem, admin: Pick<SupabaseClient, "from">) {
+  const { manifests, evidence } = await readVerifiedProductionImageProof(item, admin);
+  return validateVerifiedProductionPublication(item, manifests, evidence);
 }
