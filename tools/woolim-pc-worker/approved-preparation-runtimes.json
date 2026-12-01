@@ -23,5 +23,14 @@
     "note": "2026-12-01 PR #243 병합 직후 main(7c4bba9)에서 만든 꾸러미. 목업 준비 실패 이유 기록.",
     "url": "https://github.com/WOOLIM0109/woolimhome/releases/download/preparation-runtime-1.0.0-4c70e2ae/preparation-runtime-1.0.0-4c70e2ae.zip",
     "archiveSha256": "d1378b6053105ca9a148d0acf5bd7028e7ab0fc570de7260a95d660ab461bf0c"
+  },
+  {
+    "fingerprint": "8b57edbf5dc05d7f3f263f2acde7f362543ee5f625361b07e0ad7394c3af7fd9",
+    "version": "1.0.0",
+    "platform": "win32",
+    "arch": "x64",
+    "note": "2026-12-01 PR #245 병합 직후 main(8cec178)에서 만든 꾸러미. 내려받기 제한 600초·연결 30초·재시도 2번.",
+    "url": "https://github.com/WOOLIM0109/woolimhome/releases/download/preparation-runtime-1.0.0-8b57edbf/preparation-runtime-1.0.0-8b57edbf.zip",
+    "archiveSha256": "6a76f6a9cb29a615649dcbc251f7a009332214d784a338a8a7696871a255e4af"
   }
 ]
