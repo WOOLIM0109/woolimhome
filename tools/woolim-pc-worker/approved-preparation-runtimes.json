@@ -32,5 +32,14 @@
     "note": "2026-12-01 PR #245 병합 직후 main(8cec178)에서 만든 꾸러미. 내려받기 제한 600초·연결 30초·재시도 2번.",
     "url": "https://github.com/WOOLIM0109/woolimhome/releases/download/preparation-runtime-1.0.0-8b57edbf/preparation-runtime-1.0.0-8b57edbf.zip",
     "archiveSha256": "6a76f6a9cb29a615649dcbc251f7a009332214d784a338a8a7696871a255e4af"
+  },
+  {
+    "fingerprint": "d776dcf08cbb4c75f0506908f6ebf411ca1270b342fda12bc3815ad75b4d96d7",
+    "version": "1.0.0",
+    "platform": "win32",
+    "arch": "x64",
+    "note": "2026-12-02 PR #247 병합 직후 main(e9c3e5d)에서 만든 꾸러미. 로컬 제목 편집 막힘 해소.",
+    "url": "https://github.com/WOOLIM0109/woolimhome/releases/download/preparation-runtime-1.0.0-d776dcf0/preparation-runtime-1.0.0-d776dcf0.zip",
+    "archiveSha256": "2a0da35d542d9e6d5a2e0e686afe7222917c56ad40830ca1fdb9cb59e4f67477"
   }
 ]
