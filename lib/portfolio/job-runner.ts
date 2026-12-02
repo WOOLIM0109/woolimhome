@@ -8,6 +8,7 @@ import {
   portfolioDraftQueueState,
   portfolioDraftFailure,
   PORTFOLIO_DRAFT_MAX_CONTINUATIONS,
+  PORTFOLIO_DRAFT_STALE_MS,
 } from "./draft-state";
 import { PORTFOLIO_DRAFT_ATTEMPT_BUDGET_MS } from "./draft-budget";
 import { portfolioDraftRequiresManualRetry } from "./draft-eligibility.ts";
@@ -1812,7 +1813,7 @@ export async function processNextPortfolioDraft(candidateId?: string, options: {
   const executionDeadlineAt = Math.min(Date.now() + 225_000, options.deadlineAt ?? Infinity);
   const shouldYield = () => Date.now() >= executionDeadlineAt - PORTFOLIO_DRAFT_ATTEMPT_BUDGET_MS;
   if (shouldYield()) return null;
-  const staleBefore = new Date(Date.now() - 8 * 60 * 1000).toISOString();
+  const staleBefore = new Date(Date.now() - PORTFOLIO_DRAFT_STALE_MS).toISOString();
   const staleAt = new Date().toISOString();
   let staleQuery = admin.from("content_jobs").update({
     status: "draft_waiting",

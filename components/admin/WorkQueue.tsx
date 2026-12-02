@@ -603,7 +603,7 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
     if (draft?.status === "running") return true;
     if (draft?.status !== "queued") return false;
     const state = portfolioDisplayState(item);
-    return state?.label === "본문 작성 대기" || state?.label === "이어서 쓰는 중";
+    return state?.label === "본문 작성 대기" || state?.label === "이어서 쓰는 중" || state?.label === "이어쓰기 대기";
   });
   useEffect(() => {
     if (!draftInProgress || draftExecutionIds.length > 0) return;

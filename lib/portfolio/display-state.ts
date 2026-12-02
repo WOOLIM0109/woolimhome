@@ -1,11 +1,12 @@
 import { portfolioDraftRequiresManualRetry } from "./draft-eligibility.ts";
+import { PORTFOLIO_DRAFT_STALE_MS } from "./draft-state.ts";
 
 export function portfolioDisplayState(item: {
   status: string;
   review_note?: string | null;
   metadata?: object | null;
   portfolio_jobs?: readonly unknown[];
-}) {
+}, now = Date.now()) {
   const metadata = (item.metadata || {}) as Record<string, unknown>;
   const reason = item.review_note || "";
   const missing = reason.match(/MISSING_FONTS:.*?(?:fonts:|글꼴[:：])\s*(.+)/i)?.[1]?.replace(/\.\s*$/, "");
@@ -20,6 +21,9 @@ export function portfolioDisplayState(item: {
   const queuedDraft = drafts.find((job) => job.status === "queued");
   if (item.status === "published" || item.status === "approved" || item.status === "scheduled") return null;
   if (runningDraft) {
+    if (runningDraft.checkpointed === true) {
+      return { label: "이어서 쓰는 중", detail: "저장된 단계부터 본문 작성을 이어갑니다." };
+    }
     return { label: "본문 작성 중", detail: "본문을 작성하고 있습니다. 진행 상태를 자동으로 확인합니다." };
   }
   const manualDraft = drafts.find((job) => (
@@ -49,7 +53,11 @@ export function portfolioDisplayState(item: {
   if (/retry limit|RETRY_LIMIT|MAX_ATTEMPTS/i.test(reason + String(metadata.portfolioTerminalErrorCode || ""))) return { label: "변환 실패(재시도 한도)", detail: reason };
   if (queuedDraft || item.status === "draft_waiting" || ["design_completed", "draft_failed", "draft_waiting", "draft_retry_wait"].includes(String(metadata.portfolioStage))) {
     if (queuedDraft?.checkpointed === true) {
-      return { label: "이어서 쓰는 중", detail: "저장된 단계부터 본문 작성을 이어갑니다." };
+      const updatedAt = typeof queuedDraft.updated_at === "string" ? Date.parse(queuedDraft.updated_at) : NaN;
+      if (Number.isFinite(updatedAt) && updatedAt <= now && now - updatedAt < PORTFOLIO_DRAFT_STALE_MS) {
+        return { label: "이어서 쓰는 중", detail: "저장된 단계부터 본문 작성을 이어갑니다." };
+      }
+      return { label: "이어쓰기 대기", detail: "작성한 내용은 중간 저장되어 있으며, 다음 자동 실행을 기다리고 있습니다." };
     }
     const generated = metadata.generated && typeof metadata.generated === "object"
       ? metadata.generated as Record<string, unknown>

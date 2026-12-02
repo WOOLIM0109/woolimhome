@@ -6,6 +6,7 @@ import ts from "typescript";
 import { CHANNELS, STATUS_LABELS } from "../../lib/content-ops/config.ts";
 import * as queueView from "../../lib/content-ops/work-queue-view.ts";
 import { portfolioDisplayState } from "../../lib/portfolio/display-state.ts";
+import { PORTFOLIO_DRAFT_STALE_MS } from "../../lib/portfolio/draft-state.ts";
 
 const compiled = ts.transpileModule(
   readFileSync(new URL("./WorkQueue.tsx", import.meta.url), "utf8"),
@@ -213,11 +214,15 @@ test("draft retry reports starting, polls checkpoints and stops polling after co
   assert.ok(words(h.tree).includes("본문 작성을 시작합니다."));
   assert.ok(!words(h.tree).includes("본문만 다시 썼습니다"));
   assert.equal(h.intervals.size, 1);
-  h.item.portfolio_jobs[0] = { ...h.item.portfolio_jobs[0], checkpointed: true };
+  h.item.portfolio_jobs[0] = { ...h.item.portfolio_jobs[0], checkpointed: true, updated_at: new Date().toISOString() };
   const gets = h.requests.filter((request) => request.method === "GET").length;
   await h.tick();
   assert.ok(h.requests.filter((request) => request.method === "GET").length > gets);
   assert.equal(all(h.tree, (node) => node.type === "StatusBadge")[0].props.label, "이어서 쓰는 중");
+  h.item.portfolio_jobs[0].updated_at = new Date(Date.now() - PORTFOLIO_DRAFT_STALE_MS).toISOString();
+  await h.tick();
+  assert.equal(all(h.tree, (node) => node.type === "StatusBadge")[0].props.label, "이어쓰기 대기");
+  assert.equal(h.intervals.size, 1, "a broken chain still observes the next cron rescue");
   h.item.portfolio_jobs[0].status = "completed";
   await h.tick();
   assert.ok(words(h.tree).includes("본문 결과를 저장하고 있습니다."));

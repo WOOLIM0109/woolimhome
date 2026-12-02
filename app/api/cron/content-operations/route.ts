@@ -7,7 +7,8 @@ import {
   processNextPortfolioDownload,
   restorePcEligibleOversizedCandidates,
 } from "@/lib/naver-works/job-runner";
-import { processNextPortfolioMockup, processNextPortfolioDraft } from "@/lib/portfolio/job-runner";
+import { processNextPortfolioMockup } from "@/lib/portfolio/job-runner";
+import { runPortfolioDraftWithContinuation } from "@/lib/portfolio/draft-continuation";
 import {
   PORTFOLIO_DRAFT_ATTEMPT_BUDGET_MS,
   PORTFOLIO_DRAFT_FINALIZE_RESERVE_MS,
@@ -462,7 +463,7 @@ export async function GET(request: Request) {
   try {
     let draftProcessed = false;
     if (Date.now() < runDeadlineAt - PORTFOLIO_DRAFT_ATTEMPT_BUDGET_MS) {
-      const draft = await processNextPortfolioDraft(undefined, { deadlineAt: runDeadlineAt });
+      const draft = await runPortfolioDraftWithContinuation(undefined, { deadlineAt: runDeadlineAt });
       if (draft) {
         localProgress.push(draft);
         draftProcessed = true;
@@ -483,7 +484,7 @@ export async function GET(request: Request) {
       processedMockups += 1;
     }
     if (!draftProcessed && Date.now() < runDeadlineAt - PORTFOLIO_DRAFT_ATTEMPT_BUDGET_MS) {
-      const draft = await processNextPortfolioDraft(undefined, { deadlineAt: runDeadlineAt });
+      const draft = await runPortfolioDraftWithContinuation(undefined, { deadlineAt: runDeadlineAt });
       if (draft) localProgress.push(draft);
     }
     if (!lastMockup && Date.now() < runDeadlineAt) {

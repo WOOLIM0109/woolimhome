@@ -1,5 +1,6 @@
 import { portfolioPublicationEvidence } from "@/lib/portfolio/publication-ledger";
 import { portfolioDisplayState } from "@/lib/portfolio/display-state";
+import { runPortfolioDraftWithContinuation } from "@/lib/portfolio/draft-continuation";
 import { after, NextResponse } from "next/server";
 import { authenticatedAdmin, contentAdmin } from "@/lib/content-ops/data";
 import { hasProductionPortfolioImageSelection } from "@/lib/portfolio/production-image-projection";
@@ -20,7 +21,6 @@ import {
   rebuildPortfolioDraft,
   rebuildPortfolioMockupsOnly,
   reflowPortfolioDraftImages,
-  processNextPortfolioDraft,
   restorePortfolioDraft,
   retryPortfolioConversion,
   retryPortfolioDraft,
@@ -195,7 +195,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers });
   const { id } = await context.params;
   const { data: item, error } = await contentAdmin().from("content_work_items")
-    .select("id,status,review_note,metadata,content_jobs(job_type,status,payload,last_error_code,error_message,draftContinuations:result->portfolioDraftContinuations)")
+    .select("id,status,review_note,metadata,content_jobs(job_type,status,payload,last_error_code,error_message,updated_at,draftContinuations:result->portfolioDraftContinuations)")
     .eq("id", id)
     .maybeSingle();
   if (error) return NextResponse.json({ error: "본문 진행 상태를 확인하지 못했습니다." }, { status: 500, headers });
@@ -222,7 +222,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     if (!hasSavedBody) displayState = { label: "본문 저장 중", detail: "본문 결과를 저장하고 있습니다." };
   } else if (draft?.status === "running") execution = "running";
   else if (displayState?.label === "본문 다시 만들기 필요") execution = "needs_retry";
-  else if (draft?.status === "queued") execution = draft.checkpointed ? "continuing" : "queued";
+  else if (draft?.status === "queued") execution = displayState?.label === "이어서 쓰는 중" ? "continuing" : "queued";
   else if (draft?.status === "draft_waiting" || draft?.status === "failed") execution = "interrupted";
   else execution = "idle";
   return NextResponse.json({
@@ -630,7 +630,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       after(async () => {
         // The worker persists success, failure and checkpoint state. A competing
         // cron may claim this exact candidate first; its CAS makes this a no-op.
-        await processNextPortfolioDraft(result.candidateId, { deadlineAt });
+        await runPortfolioDraftWithContinuation(result.candidateId, { deadlineAt });
       });
       return NextResponse.json({ ...result, execution: "started", message: "본문 작성을 시작합니다. 진행 상태를 자동으로 확인합니다." }, { status: 202 });
     } catch (error) {
