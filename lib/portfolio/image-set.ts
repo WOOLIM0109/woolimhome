@@ -33,6 +33,9 @@ export type PortfolioImageSetStore = {
   readWorkItem(id: string): Promise<PortfolioImageSetSnapshot | null>;
   readImageSet(workItemId: string, setId: string): Promise<VerifiedPortfolioImageSet | null>;
   commit(input: PortfolioImageSetCommit): Promise<{ workItemId: string; activeSetId: string; updatedAt: string }>;
+  /** Runs after the atomic image commit. A retry of an already active set must
+   * also reconcile jobs, so a transient queue-write failure can be repaired. */
+  markInvalidatedDraftJobs?(workItemId: string): Promise<void>;
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA = /^[a-f0-9]{64}$/;
@@ -191,13 +194,16 @@ export async function activatePortfolioImageSet(input: {
     validatePortfolioImageSet(input.set);
     const stored = await dependencies.store.readImageSet(input.workItemId, input.set.setId);
     if (!stored || canonical(stored) !== canonical(input.set)) fail("IMAGE_SET_ID_REUSED");
+    await dependencies.store.markInvalidatedDraftJobs?.(snapshot.id);
     // A lost response followed by the same immutable operation is a no-op.
     // Do not overwrite text edited after the first successful activation.
     return { workItemId: snapshot.id, activeSetId: input.set.setId, updatedAt: snapshot.updated_at };
   }
   if (snapshot.status === "published") fail("IMAGE_SET_PUBLISHED_LOCKED");
   const commit = preparePortfolioImageSetCommit(snapshot, { ...input, activatedAt: (dependencies.now?.() ?? new Date()).toISOString() });
-  return dependencies.store.commit(commit);
+  const receipt = await dependencies.store.commit(commit);
+  await dependencies.store.markInvalidatedDraftJobs?.(snapshot.id);
+  return receipt;
 }
 export async function restorePortfolioImageSet(input: {
   workItemId: string; restoreSetId: string; expectedUpdatedAt: string; expectedActiveSetId: string | null; actor: string;
@@ -206,13 +212,16 @@ export async function restorePortfolioImageSet(input: {
   if (!snapshot || !set) fail("IMAGE_SET_RESTORE_NOT_FOUND");
   if (activePortfolioImageSetId(snapshot.metadata) === set.setId) {
     validatePortfolioImageSet(set);
+    await dependencies.store.markInvalidatedDraftJobs?.(snapshot.id);
     return { workItemId: snapshot.id, activeSetId: set.setId, updatedAt: snapshot.updated_at };
   }
   if (snapshot.status === "published") fail("IMAGE_SET_PUBLISHED_LOCKED");
   // Rebase image URLs onto the CURRENT manuscript. Never restore an old copy
   // of its text, FAQ, publication URL/status or unrelated metadata.
-  return dependencies.store.commit(preparePortfolioImageSetCommit(snapshot, { ...input, set, operation: "restore",
+  const receipt = await dependencies.store.commit(preparePortfolioImageSetCommit(snapshot, { ...input, set, operation: "restore",
     activatedAt: (dependencies.now?.() ?? new Date()).toISOString() }));
+  await dependencies.store.markInvalidatedDraftJobs?.(snapshot.id);
+  return receipt;
 }
 /** All admin/review/partner projections must use this same immutable set when
  * a pointer exists, ahead of legacy hardcoded manual overrides. Missing set

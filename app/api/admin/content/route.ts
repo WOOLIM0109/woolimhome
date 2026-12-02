@@ -83,6 +83,8 @@ type PortfolioJobRow = {
   next_retry_at?: unknown;
   last_error_code?: unknown;
   updated_at?: unknown;
+  payload?: unknown;
+  draftContinuations?: unknown;
 };
 
 function validIsoDate(value: unknown) {
@@ -100,6 +102,8 @@ function sanitizePortfolioJobs(value: unknown) {
     next_retry_at: string | null;
     last_error_code: string | null;
     updated_at: string;
+    payload: { recoverStoredMockup: boolean; portfolioImageSetId: string | null };
+    checkpointed: boolean;
   }>();
 
   for (const raw of value as PortfolioJobRow[]) {
@@ -117,6 +121,8 @@ function sanitizePortfolioJobs(value: unknown) {
       && /^[A-Z0-9_:-]{1,64}$/.test(raw.last_error_code)
       ? raw.last_error_code
       : null;
+    const payload = raw.payload && typeof raw.payload === "object"
+      ? raw.payload as Record<string, unknown> : {};
     latestByType.set(jobType, {
       id: raw.id.slice(0, 64),
       job_type: jobType,
@@ -124,6 +130,13 @@ function sanitizePortfolioJobs(value: unknown) {
       next_retry_at: validIsoDate(raw.next_retry_at),
       last_error_code: errorCode,
       updated_at: updatedAt,
+      payload: {
+        recoverStoredMockup: payload.recoverStoredMockup === true,
+        portfolioImageSetId: typeof payload.portfolioImageSetId === "string"
+          ? payload.portfolioImageSetId.slice(0, 64) : null,
+      },
+      checkpointed: typeof raw.draftContinuations === "number"
+        && Number.isInteger(raw.draftContinuations) && raw.draftContinuations > 0,
     });
   }
 
@@ -166,7 +179,7 @@ export async function GET(request: Request) {
   const reviewMode = url.searchParams.get("reviewMode") === "1";
   const workspaceMode = url.searchParams.get("workspaceMode") === "1";
 
-  const selection = "*, content_review_assets(*), content_jobs(id,job_type,status,next_retry_at,last_error_code,updated_at)";
+  const selection = "*, content_review_assets(*), content_jobs(id,job_type,status,next_retry_at,last_error_code,updated_at,payload,draftContinuations:result->portfolioDraftContinuations)";
   const withCommonFilters = <T extends { eq(column: string, value: string): T }>(query: T) => (
     channel ? query.eq("channel", channel) : query
   );

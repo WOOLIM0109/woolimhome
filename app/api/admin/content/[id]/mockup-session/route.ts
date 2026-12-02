@@ -5,6 +5,7 @@ import {requestProductionMockup,readMockupSource,sameOriginMutation,publicMockup
 import {productionSetManifest,validateProductionDescriptor} from '@/lib/portfolio/production-descriptor';
 import {verifyProductionObjects} from '@/lib/portfolio/production-storage';
 import {activePortfolioImageSetId,preparePortfolioImageSetCommit,portfolioImageSetAssetUrl} from '@/lib/portfolio/image-set';
+import {markInvalidatedPortfolioImageSetDraftJobs} from '@/lib/portfolio/image-set-supabase';
 export const runtime='nodejs';export const maxDuration=300;
 const headers={'Cache-Control':'private, no-store',Vary:'Cookie'};
 export async function GET(_request:Request,context:{params:Promise<{id:string}>}){
@@ -54,6 +55,7 @@ export async function POST(request:Request,context:{params:Promise<{id:string}>}
   if(item.status==='published')throw new Error('MOCKUP_PUBLISHED_LOCKED');
   if(session.status==='activated'){
    if(activePortfolioImageSetId(item.metadata)!==session.id)throw new Error('MOCKUP_SESSION_NO_LONGER_ACTIVE');
+   await markInvalidatedPortfolioImageSetDraftJobs(db,id);
    return NextResponse.json({workItemId:id,activeSetId:session.id,updatedAt:item.updated_at},{headers});
   }
   const {binding:currentSource}=await readMockupSource(id);
@@ -64,6 +66,9 @@ export async function POST(request:Request,context:{params:Promise<{id:string}>}
   const {data:receipt,error:commitError}=await db.rpc('activate_portfolio_mockup_session',{p_session_id:session.id,p_descriptor_hash:body.snapshotHash,p_work_item_id:id,p_expected_updated_at:commit.expectedUpdatedAt,p_expected_active_set_id:commit.expectedActiveSetId,p_expected_metadata:commit.expectedMetadata,p_next_metadata:commit.nextMetadata,p_manifest:set,p_actor:actor.id,p_activated_at:at});
   if(commitError)throw new Error(commitError.message.match(/(?:MOCKUP|IMAGE_SET)_[A-Z_]+/)?.[0]||'MOCKUP_ACTIVATION_FAILED');
   if(receipt?.workItemId!==id||receipt?.activeSetId!==session.id||typeof receipt.updatedAt!=='string')throw new Error('MOCKUP_ACTIVATION_RECEIPT_INVALID');
+  await markInvalidatedPortfolioImageSetDraftJobs(db,id);
   return NextResponse.json(receipt,{headers});
- }catch(error){return NextResponse.json({error:publicMockupError(error)},{status:409,headers});}
+ }catch(error){const code=publicMockupError(error);return NextResponse.json({error:code,
+  ...(code==='IMAGE_SET_DRAFT_INVALIDATION_FAILED'?{imageSetActivated:true,retryable:true}:{}),
+ },{status:409,headers});}
 }

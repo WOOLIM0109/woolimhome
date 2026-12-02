@@ -5,6 +5,8 @@ import vm from "node:vm";
 import ts from "typescript";
 import { CHANNELS, STATUS_LABELS } from "../../lib/content-ops/config.ts";
 import * as queueView from "../../lib/content-ops/work-queue-view.ts";
+import { portfolioDisplayState } from "../../lib/portfolio/display-state.ts";
+import { PORTFOLIO_DRAFT_STALE_MS } from "../../lib/portfolio/draft-state.ts";
 
 const compiled = ts.transpileModule(
   readFileSync(new URL("./WorkQueue.tsx", import.meta.url), "utf8"),
@@ -30,13 +32,15 @@ function words(node) {
   return node == null || typeof node === "boolean" ? "" : String(node);
 }
 
-async function harness({ status = "review_required", reviewMode = true } = {}) {
+async function harness({ status = "review_required", reviewMode = true, channel, itemOverrides = {}, patchResult, onPatch } = {}) {
   const item = {
     id: "hold-review-item", channel: "naver_consulting", format: "informational",
-    title: "검토할 원고", status, review_note: null, metadata: {}, content_review_assets: [],
+    title: "검토할 원고", status, review_note: null, metadata: {}, content_review_assets: [], ...itemOverrides,
   };
   const slots = [], pendingEffects = [], timers = [], requests = [];
   let cursor = 0, tree;
+  const intervals = new Map();
+  let intervalId = 0;
   const changed = (previous, next) => !previous || !next || next.some((value, i) => value !== previous[i]);
   const hooks = {
     useState(initial) {
@@ -53,8 +57,9 @@ async function harness({ status = "review_required", reviewMode = true } = {}) {
     useEffect(effect, deps) {
       const index = cursor++;
       if (!slots[index] || changed(slots[index].deps, deps)) {
-        slots[index] = { deps };
-        pendingEffects.push(effect);
+        const previous = slots[index];
+        const slot = slots[index] = { deps };
+        pendingEffects.push(() => { previous?.cleanup?.(); slot.cleanup = effect(); });
       }
     },
   };
@@ -66,7 +71,7 @@ async function harness({ status = "review_required", reviewMode = true } = {}) {
     "lucide-react": new Proxy({}, { get: (_, name) => `icon-${String(name)}` }),
     "./StatusBadge": { default: "StatusBadge" },
     "./ProductionMockupEditor": { default: "ProductionMockupEditor" },
-    "@/lib/portfolio/display-state": { portfolioDisplayState: () => null },
+    "@/lib/portfolio/display-state": { portfolioDisplayState },
     "@/lib/portfolio/stall-state": { portfolioStallState: () => null },
     "@/lib/content-ops/editorial-style": { faqAnswerHtml: identity, faqQuestionHtml: identity },
     "@/lib/content-ops/sentence-line-breaks": { formatSentenceLineBreaks: identity },
@@ -82,19 +87,31 @@ async function harness({ status = "review_required", reviewMode = true } = {}) {
     exports, URL, URLSearchParams, console,
     window: {
       setTimeout(callback) { timers.push(callback); return timers.length; }, clearTimeout() {},
+      setInterval(callback) { const id = ++intervalId; intervals.set(id, callback); return id; },
+      clearInterval(id) { intervals.delete(id); },
       location: { hash: "" }, addEventListener() {}, removeEventListener() {},
     },
     fetch: async (url, options = {}) => {
       const method = options.method || "GET";
       requests.push({ url, method, body: options.body ? JSON.parse(options.body) : null });
-      return { ok: true, json: async () => method === "GET" ? [item] : { id: item.id } };
+      if (method !== "GET") onPatch?.(item);
+      const progress = method === "GET" && url === `/api/admin/content/${item.id}`;
+      const draft = item.portfolio_jobs?.find((job) => job.job_type === "draft");
+      const saving = draft?.status === "completed" && item.metadata?.portfolioStage !== "draft_completed";
+      return { ok: true, json: async () => method === "GET"
+        ? progress ? { id: item.id, status: item.status,
+          jobStatus: draft?.status || null,
+          execution: saving ? "saving" : draft?.status || "idle",
+          displayState: saving ? { label: "본문 저장 중", detail: "본문 결과를 저장하고 있습니다." } : portfolioDisplayState(item) }
+          : (reviewMode && item.status !== "review_required") || (channel && !reviewMode && item.status === "review_required") ? [] : [item]
+        : patchResult || { id: item.id } };
     },
     require(name) {
       assert.ok(Object.hasOwn(dependencies, name), `Unexpected client import: ${name}`);
       return dependencies[name];
     },
   });
-  const render = () => { cursor = 0; tree = exports.default({ reviewMode }); };
+  const render = () => { cursor = 0; tree = exports.default({ reviewMode, channel }); };
   const flush = async () => {
     for (let i = 0; i < 6; i++) {
       while (pendingEffects.length) pendingEffects.shift()();
@@ -115,7 +132,7 @@ async function harness({ status = "review_required", reviewMode = true } = {}) {
   headers[0].props.onClick();
   render();
   return {
-    requests, button,
+    requests, button, item, intervals,
     get tree() { return tree; },
     changeNote(value) {
       const notes = all(tree, (node) => node.type === "textarea" && node.props.placeholder === "수정 요청이나 가려야 할 내용을 적어주세요.");
@@ -127,6 +144,10 @@ async function harness({ status = "review_required", reviewMode = true } = {}) {
       const target = button(label);
       assert.equal(Boolean(target.props.disabled), false, `${label} is disabled`);
       target.props.onClick();
+      await flush();
+    },
+    async tick() {
+      for (const callback of [...intervals.values()]) callback();
       await flush();
     },
   };
@@ -178,4 +199,63 @@ test("legacy reasonless holds can still be cleared or approved directly", async 
     await h.click(label);
     assert.deepEqual(h.requests.find((request) => request.method === "PATCH").body, expected);
   }
+});
+
+test("draft retry reports starting, polls checkpoints and stops polling after completion", async () => {
+  const payload = { recoverStoredMockup: true, portfolioImageSetId: "active-set" };
+  const h = await harness({
+    reviewMode: false, status: "draft_waiting",
+    itemOverrides: { channel: "naver_design", format: "portfolio", metadata: { portfolioStage: "design_completed", portfolioImageSet: { activeSetId: "active-set" } } },
+    patchResult: { status: "queued", execution: "started", message: "본문 작성을 시작합니다. 진행 상태를 자동으로 확인합니다." },
+    onPatch(item) { item.status = "creating"; item.portfolio_jobs = [{ id: "draft", job_type: "draft", status: "queued", payload }]; },
+  });
+  await h.click("③ 글만 다시 쓰기 · 이미지는 그대로 (AI 사용)");
+  assert.equal(h.requests.filter((request) => request.method === "PATCH").length, 1);
+  assert.ok(words(h.tree).includes("본문 작성을 시작합니다."));
+  assert.ok(!words(h.tree).includes("본문만 다시 썼습니다"));
+  assert.equal(h.intervals.size, 1);
+  h.item.portfolio_jobs[0] = { ...h.item.portfolio_jobs[0], checkpointed: true, updated_at: new Date().toISOString() };
+  const gets = h.requests.filter((request) => request.method === "GET").length;
+  await h.tick();
+  assert.ok(h.requests.filter((request) => request.method === "GET").length > gets);
+  assert.equal(all(h.tree, (node) => node.type === "StatusBadge")[0].props.label, "이어서 쓰는 중");
+  h.item.portfolio_jobs[0].updated_at = new Date(Date.now() - PORTFOLIO_DRAFT_STALE_MS).toISOString();
+  await h.tick();
+  assert.equal(all(h.tree, (node) => node.type === "StatusBadge")[0].props.label, "이어쓰기 대기");
+  assert.equal(h.intervals.size, 1, "a broken chain still observes the next cron rescue");
+  h.item.portfolio_jobs[0].status = "completed";
+  await h.tick();
+  assert.ok(words(h.tree).includes("본문 결과를 저장하고 있습니다."));
+  assert.ok(!words(h.tree).includes("본문 작성이 완료되었습니다."));
+  assert.equal(h.intervals.size, 1);
+  h.item.status = "review_required";
+  h.item.portfolio_jobs[0].status = "completed";
+  h.item.metadata.portfolioStage = "draft_completed";
+  h.item.metadata.generated = { bodyHtml: "<p>완성된 본문</p>" };
+  await h.tick();
+  assert.equal(h.intervals.size, 0);
+});
+
+test("channel workspace reports completion when the finished draft moves to the review queue", async () => {
+  const h = await harness({
+    reviewMode: false, status: "draft_waiting", channel: "naver_design",
+    itemOverrides: { channel: "naver_design", format: "portfolio", metadata: { portfolioStage: "design_completed", portfolioImageSet: { activeSetId: "active-set" } } },
+    patchResult: { status: "queued", execution: "started" },
+    onPatch(item) { item.status = "creating"; item.portfolio_jobs = [{ id: "draft", job_type: "draft", status: "running",
+      payload: { recoverStoredMockup: true, portfolioImageSetId: "active-set" } }]; },
+  });
+  await h.click("③ 글만 다시 쓰기 · 이미지는 그대로 (AI 사용)");
+  assert.equal(all(h.tree, (node) => node.type === "article").length, 1);
+  assert.equal(h.intervals.size, 1);
+  await h.tick();
+  assert.ok(h.requests.some((request) => request.method === "GET" && request.url.endsWith(`/${h.item.id}`)));
+  assert.ok(words(h.tree).includes("본문을 작성하고 있습니다."));
+  h.item.status = "review_required";
+  h.item.portfolio_jobs[0].status = "completed";
+  h.item.metadata.portfolioStage = "draft_completed";
+  h.item.metadata.generated = { bodyHtml: "<p>저장된 본문</p>" };
+  await h.tick();
+  assert.equal(all(h.tree, (node) => node.type === "article").length, 0);
+  assert.ok(words(h.tree).includes("본문 작성이 완료되었습니다."));
+  assert.equal(h.intervals.size, 0);
 });

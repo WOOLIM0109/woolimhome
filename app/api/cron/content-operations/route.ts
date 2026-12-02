@@ -7,7 +7,8 @@ import {
   processNextPortfolioDownload,
   restorePcEligibleOversizedCandidates,
 } from "@/lib/naver-works/job-runner";
-import { processNextPortfolioMockup, processNextPortfolioDraft } from "@/lib/portfolio/job-runner";
+import { processNextPortfolioMockup } from "@/lib/portfolio/job-runner";
+import { runPortfolioDraftWithContinuation } from "@/lib/portfolio/draft-continuation";
 import {
   PORTFOLIO_DRAFT_ATTEMPT_BUDGET_MS,
   PORTFOLIO_DRAFT_FINALIZE_RESERVE_MS,
@@ -462,7 +463,7 @@ export async function GET(request: Request) {
   try {
     let draftProcessed = false;
     if (Date.now() < runDeadlineAt - PORTFOLIO_DRAFT_ATTEMPT_BUDGET_MS) {
-      const draft = await processNextPortfolioDraft(undefined, { deadlineAt: runDeadlineAt });
+      const draft = await runPortfolioDraftWithContinuation(undefined, { deadlineAt: runDeadlineAt });
       if (draft) {
         localProgress.push(draft);
         draftProcessed = true;
@@ -483,7 +484,7 @@ export async function GET(request: Request) {
       processedMockups += 1;
     }
     if (!draftProcessed && Date.now() < runDeadlineAt - PORTFOLIO_DRAFT_ATTEMPT_BUDGET_MS) {
-      const draft = await processNextPortfolioDraft(undefined, { deadlineAt: runDeadlineAt });
+      const draft = await runPortfolioDraftWithContinuation(undefined, { deadlineAt: runDeadlineAt });
       if (draft) localProgress.push(draft);
     }
     if (!lastMockup && Date.now() < runDeadlineAt) {
@@ -506,7 +507,8 @@ export async function GET(request: Request) {
     scheduledCount: scheduled.length,
     autoGeneration,
     exhaustedCount: exhausted.length,
-    // 문체 재작성과 포트폴리오 본문은 여전히 사람이 눌러야 시작합니다.
+    // 문체 재작성은 수동입니다. 확정 이미지의 본문은 수동 요청한 묶음만,
+    // 확정 이미지가 없는 기존 건은 크론이 대기열에서 이어서 작성합니다.
     skippedAiStages: ["style_retry"],
   };
   await admin.from("content_automation_runs").update({
