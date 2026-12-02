@@ -57,6 +57,8 @@ type PortfolioJob = {
   next_retry_at: string | null;
   last_error_code: string | null;
   updated_at: string;
+  payload?: { recoverStoredMockup?: boolean; portfolioImageSetId?: string | null };
+  checkpointed?: boolean;
 };
 
 type WorkItem = {
@@ -493,6 +495,7 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
   // 눌렀을 때 무슨 일이 일어났는지 알려 주는 안내 문구입니다.
   const [notice, setNotice] = useState("");
   const [draftRewritingId, setDraftRewritingId] = useState<string | null>(null);
+  const [draftExecutionIds, setDraftExecutionIds] = useState<string[]>([]);
   const [revisingId, setRevisingId] = useState<string | null>(null);
   // 문체 규칙에 걸려 승인이 막힌 작업. 사람이 판단해 넘길 수 있게 버튼을 띄웁니다.
   const [editorialBlocked, setEditorialBlocked] = useState<{ id: string; issues: string[] } | null>(null);
@@ -518,8 +521,8 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
   const [formatFilter, setFormatFilter] = useState("all");
   const [channelFilter, setChannelFilter] = useState("all");
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     // 걸러 낼 것을 서버에 먼저 알려 주면, 화면에서 버릴 것을 받아 오지 않습니다.
     const params = new URLSearchParams();
     if (channel) params.set("channel", channel);
@@ -582,8 +585,10 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
       setExpandedIds((current) => new Set(
         [...current].filter((id) => sortedItems.some((item) => item.id === id)),
       ));
-      setNotes(Object.fromEntries(sortedItems.map((item) => [item.id, item.review_note || ""])));
-      setError("");
+      if (!quiet) {
+        setNotes(Object.fromEntries(sortedItems.map((item) => [item.id, item.review_note || ""])));
+        setError("");
+      }
     }
     setLoading(false);
   }, [channel, reviewMode]);
@@ -592,6 +597,54 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
   }, [load]);
+
+  const draftInProgress = items.some((item) => {
+    const draft = item.portfolio_jobs?.find((job) => job.job_type === "draft");
+    if (draft?.status === "running") return true;
+    if (draft?.status !== "queued") return false;
+    const state = portfolioDisplayState(item);
+    return state?.label === "본문 작성 대기" || state?.label === "이어서 쓰는 중";
+  });
+  useEffect(() => {
+    if (!draftInProgress || draftExecutionIds.length > 0) return;
+    const timer = window.setInterval(() => {
+      void load(true).catch(() => setError("본문 진행 상태를 불러오지 못했습니다. 다시 확인해 주세요."));
+    }, 5_000);
+    return () => window.clearInterval(timer);
+  }, [draftInProgress, draftExecutionIds.length, load]);
+
+  useEffect(() => {
+    if (!draftExecutionIds.length) return;
+    let cancelled = false;
+    let polling = false;
+    const poll = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        await Promise.all(draftExecutionIds.map(async (id) => {
+          const response = await fetch(`/api/admin/content/${id}`, { cache: "no-store" });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || "본문 진행 상태를 불러오지 못했습니다.");
+          if (cancelled) return;
+          if (data.execution === "completed") {
+            setNotice(`본문 작성이 완료되었습니다. ${data.displayState?.detail || "내용을 확인해 주세요."}`);
+          } else {
+            setNotice(data.displayState?.detail || "본문을 작성하고 있습니다. 진행 상태를 자동으로 확인합니다.");
+          }
+          if (!["queued", "running", "continuing", "saving"].includes(data.execution)) {
+            setDraftExecutionIds((current) => current.filter((value) => value !== id));
+          }
+        }));
+        if (!cancelled) await load(true);
+      } catch (failure) {
+        if (!cancelled) setError(failure instanceof Error ? failure.message : "본문 진행 상태를 불러오지 못했습니다.");
+      } finally {
+        polling = false;
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 5_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [draftExecutionIds, load]);
 
   useEffect(() => {
     if (loading) return;
@@ -816,7 +869,11 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
           setError(data.error || "목업과 본문을 다시 만들지 못했습니다.");
           return;
         }
-        if (data.status !== "creating" || data.retryAt || data.alreadyRunning) break;
+        if (draftOnly && (data.status === "queued" || data.alreadyRunning)) {
+          setDraftExecutionIds((current) => current.includes(item.id) ? current : [...current, item.id]);
+          setNotice(data.message || "본문을 작성하고 있습니다. 진행 상태를 자동으로 확인합니다.");
+        }
+        if (draftOnly || data.status !== "creating" || data.retryAt || data.alreadyRunning) break;
         await new Promise((resolve) => window.setTimeout(resolve, 900));
       }
       await load();
@@ -890,7 +947,12 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
         setError(data.error || "본문만 다시 쓰지 못했습니다.");
         return;
       }
-      setNotice("이미지는 그대로 두고 본문만 다시 썼습니다. 내용을 확인해 주세요.");
+      setNotice(data.alreadyRunning
+        ? "본문을 작성하고 있습니다. 진행 상태를 자동으로 확인합니다."
+        : data.message || "본문 작성을 시작합니다. 진행 상태를 자동으로 확인합니다.");
+      if (data.status === "queued" || data.alreadyRunning) {
+        setDraftExecutionIds((current) => current.includes(item.id) ? current : [...current, item.id]);
+      }
       await load();
     } finally {
       setDraftRewritingId(null);
@@ -1101,7 +1163,13 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
   }
 
   if (loading) return <p className="mt-6 text-sm text-[var(--muted)]">작업 목록을 불러오고 있습니다.</p>;
-  if (!items.length) return <p className="mt-6 rounded-xl border border-dashed border-[var(--line)] bg-white p-7 text-center text-sm text-[var(--muted)]">현재 대기 중인 작업이 없습니다.</p>;
+  if (!items.length) return (
+    <div className="mt-6 space-y-4">
+      {error && <p className="rounded-xl bg-red-50 p-4 text-sm font-bold text-red-700" role="alert">{error}</p>}
+      {notice && <p className="rounded-xl bg-emerald-50 p-4 text-sm font-bold text-emerald-900" role="status">{notice}</p>}
+      <p className="rounded-xl border border-dashed border-[var(--line)] bg-white p-7 text-center text-sm text-[var(--muted)]">현재 대기 중인 작업이 없습니다.</p>
+    </div>
+  );
 
   return (
     <div className="mt-6 space-y-4">

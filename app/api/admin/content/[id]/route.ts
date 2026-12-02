@@ -1,5 +1,6 @@
 import { portfolioPublicationEvidence } from "@/lib/portfolio/publication-ledger";
-import { NextResponse } from "next/server";
+import { portfolioDisplayState } from "@/lib/portfolio/display-state";
+import { after, NextResponse } from "next/server";
 import { authenticatedAdmin, contentAdmin } from "@/lib/content-ops/data";
 import { hasProductionPortfolioImageSelection } from "@/lib/portfolio/production-image-projection";
 import { readVerifiedProductionPublicationIssues } from "@/lib/portfolio/production-publication";
@@ -19,6 +20,7 @@ import {
   rebuildPortfolioDraft,
   rebuildPortfolioMockupsOnly,
   reflowPortfolioDraftImages,
+  processNextPortfolioDraft,
   restorePortfolioDraft,
   retryPortfolioConversion,
   retryPortfolioDraft,
@@ -187,7 +189,53 @@ async function regenerateContentItem(
   }
 }
 
+export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
+  const headers = { "Cache-Control": "private, no-store" };
+  const user = await authenticatedAdmin();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers });
+  const { id } = await context.params;
+  const { data: item, error } = await contentAdmin().from("content_work_items")
+    .select("id,status,review_note,metadata,content_jobs(job_type,status,payload,last_error_code,error_message,draftContinuations:result->portfolioDraftContinuations)")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) return NextResponse.json({ error: "본문 진행 상태를 확인하지 못했습니다." }, { status: 500, headers });
+  if (!item) return NextResponse.json({ error: "작업물을 찾지 못했습니다." }, { status: 404, headers });
+  const jobs = (item.content_jobs || []).filter(job => job.job_type === "draft").map(job => ({
+    ...job,
+    checkpointed: typeof job.draftContinuations === "number"
+      && Number.isInteger(job.draftContinuations) && job.draftContinuations > 0,
+  }));
+  const draft = jobs.find(job => job.status === "running") || jobs.find(job => job.status === "queued") || jobs[0];
+  const metadata = item.metadata && typeof item.metadata === "object" && !Array.isArray(item.metadata)
+    ? item.metadata as Record<string, unknown> : {};
+  const generated = metadata.generated && typeof metadata.generated === "object" && !Array.isArray(metadata.generated)
+    ? metadata.generated as Record<string, unknown> : {};
+  const hasSavedBody = metadata.portfolioStage === "draft_completed"
+    && typeof generated.bodyHtml === "string" && generated.bodyHtml.trim().length > 0;
+  let displayState = portfolioDisplayState({ ...item, portfolio_jobs: jobs });
+  let execution: "completed" | "failed" | "saving" | "running" | "queued" | "continuing" | "needs_retry" | "interrupted" | "idle";
+  if (metadata.portfolioStage === "draft_side_effect_failed" || (draft?.status === "completed" && draft.error_message)) {
+    execution = "failed";
+    displayState = { label: "본문 작성 실패", detail: `본문 결과 저장에 실패했습니다. ${item.review_note ? `${item.review_note} ` : ""}‘글만 다시 쓰기’를 눌러 다시 시도해 주세요.` };
+  } else if (draft?.status === "completed") {
+    execution = hasSavedBody ? "completed" : "saving";
+    if (!hasSavedBody) displayState = { label: "본문 저장 중", detail: "본문 결과를 저장하고 있습니다." };
+  } else if (draft?.status === "running") execution = "running";
+  else if (displayState?.label === "본문 다시 만들기 필요") execution = "needs_retry";
+  else if (draft?.status === "queued") execution = draft.checkpointed ? "continuing" : "queued";
+  else if (draft?.status === "draft_waiting" || draft?.status === "failed") execution = "interrupted";
+  else execution = "idle";
+  return NextResponse.json({
+    id: item.id,
+    status: item.status,
+    jobStatus: draft?.status || null,
+    execution,
+    displayState,
+  }, { headers });
+}
+
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+  const requestStartedAt = Date.now();
   const user = await authenticatedAdmin();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await context.params;
@@ -570,20 +618,28 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     }
   }
   if (body.action === "retry_portfolio_draft") {
+    // Keep time for checkpoint/failure writes before the platform's 300s limit.
+    const deadlineAt = requestStartedAt + (maxDuration - 30) * 1_000;
     try {
       // The worker owns the budget gate for both cron and manual retries.
-      const result = await retryPortfolioDraft(id);
+      const result = await retryPortfolioDraft(id, { enqueueOnly: true });
       if (!result) {
         return NextResponse.json({ error: "다시 생성할 포트폴리오 본문 작업을 찾지 못했습니다." }, { status: 409 });
       }
-      return NextResponse.json(result);
+      if (("alreadyRunning" in result && result.alreadyRunning) || result.status !== "queued") return NextResponse.json(result);
+      after(async () => {
+        // The worker persists success, failure and checkpoint state. A competing
+        // cron may claim this exact candidate first; its CAS makes this a no-op.
+        await processNextPortfolioDraft(result.candidateId, { deadlineAt });
+      });
+      return NextResponse.json({ ...result, execution: "started", message: "본문 작성을 시작합니다. 진행 상태를 자동으로 확인합니다." }, { status: 202 });
     } catch (error) {
       if (error instanceof GeminiAutomationBlocked) {
         return NextResponse.json({ error: error.message, code: error.code }, { status: 409 });
       }
       return NextResponse.json({
         error: error instanceof Error ? error.message : "포트폴리오 본문을 다시 만들지 못했습니다.",
-      }, { status: 500 });
+      }, { status: error instanceof PortfolioRebuildConflict ? 409 : 500 });
     }
   }
   if (body.action === "restore_portfolio_draft") {

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { contentAdmin } from "@/lib/content-ops/data";
 import { assertPortfolioRestartApproved } from "./restart-control";
 import { portfolioFontExclusion } from "./font-policy";
-import { runBudgetedGeminiAutomation } from "@/lib/gemini/automation";
+import { assertGeminiAutomationAllowed, runBudgetedGeminiAutomation } from "@/lib/gemini/automation";
 import { geminiRuntimeStatus } from "@/lib/gemini/protection";
 import {
   portfolioDraftQueueState,
@@ -10,6 +10,7 @@ import {
   PORTFOLIO_DRAFT_MAX_CONTINUATIONS,
 } from "./draft-state";
 import { PORTFOLIO_DRAFT_ATTEMPT_BUDGET_MS } from "./draft-budget";
+import { portfolioDraftRequiresManualRetry } from "./draft-eligibility.ts";
 import {
   createPortfolioSourceFingerprint,
   PORTFOLIO_RULE_VERSION,
@@ -1872,8 +1873,7 @@ export async function processNextPortfolioDraft(candidateId?: string, options: {
     const savedMetadata = (protectedWorkItem.metadata || {}) as Record<string, unknown>;
     // Activating images never starts writing. Only a manual retry bound to
     // this exact set can authorize a queued job, including old legacy jobs.
-    if (verifiedSelection && (pendingPayload.recoverStoredMockup !== true
-      || pendingPayload.portfolioImageSetId !== draftMetadata(savedMetadata.portfolioImageSet).activeSetId)) continue;
+    if (portfolioDraftRequiresManualRetry(savedMetadata, pendingPayload)) continue;
     let frozenMockup: CompletedPortfolioMockup | null;
     try {
       frozenMockup = verifiedSelection
@@ -1924,6 +1924,7 @@ export async function processNextPortfolioDraft(candidateId?: string, options: {
   }).eq("id", job.id)
     .eq("status", job.status)
     .eq("attempts", attempts)
+    .eq("updated_at", job.updated_at)
     .select("id")
     .maybeSingle();
   if (claimJobError) throw new Error(claimJobError.message);
@@ -2116,6 +2117,16 @@ export async function processNextPortfolioDraft(candidateId?: string, options: {
     };
   } catch (error) {
     if (error instanceof PortfolioClaimLost) {
+      if (committedJobAt) {
+        const { error: claimNoteError } = await admin.from("content_jobs").update({
+          last_error_code: "PORTFOLIO_DRAFT_CLAIM_LOST",
+          error_message: "다른 변경이 먼저 저장되어 본문 결과 저장을 중단했습니다. 현재 작업물을 확인한 뒤 ‘글만 다시 쓰기’를 눌러 주세요.",
+          updated_at: new Date().toISOString(),
+        }).eq("id", job.id)
+          .eq("status", "completed")
+          .eq("completed_at", committedJobAt);
+        if (claimNoteError) throw new Error(claimNoteError.message);
+      }
       return {
         candidateId: job.candidate_id,
         workItemId: job.work_item_id,
@@ -2515,7 +2526,7 @@ export async function reflowPortfolioDraftImages(workItemId: string) {
   return { workItemId, figureCount, reflowedAt: now };
 }
 
-export async function retryPortfolioDraft(workItemId: string) {
+export async function retryPortfolioDraft(workItemId: string, options: { enqueueOnly?: boolean } = {}) {
   await assertPortfolioRestartApproved();
   const admin = contentAdmin();
   const { data: workItem, error } = await admin.from("content_work_items")
@@ -2551,6 +2562,10 @@ export async function retryPortfolioDraft(workItemId: string) {
   if (existingJob?.status === "running") {
     return { workItemId, candidateId, status: "creating", alreadyRunning: true };
   }
+  if (options.enqueueOnly) await assertGeminiAutomationAllowed({
+    operation: "portfolio-draft", actor: "portfolio-worker", plannedCalls: 3,
+    estimatedInputTokens: 60_000, estimatedOutputTokens: 60_000,
+  });
   if (!existingJob) {
     if (!verifiedMockup && !hasCompleteStoredPortfolioAssets(metadata)) {
       throw new Error("완성된 목업 이미지가 없어 본문 작업을 새로 만들 수 없습니다.");
@@ -2662,6 +2677,7 @@ export async function retryPortfolioDraft(workItemId: string) {
     if (clearError) throw new Error(clearError.message);
   }
 
+  if (options.enqueueOnly) return { workItemId, candidateId, status: "queued", stage: "design_completed" };
   return processNextPortfolioDraft(candidateId);
 }
 

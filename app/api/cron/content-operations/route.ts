@@ -506,7 +506,8 @@ export async function GET(request: Request) {
     scheduledCount: scheduled.length,
     autoGeneration,
     exhaustedCount: exhausted.length,
-    // 문체 재작성과 포트폴리오 본문은 여전히 사람이 눌러야 시작합니다.
+    // 문체 재작성은 수동입니다. 확정 이미지의 본문은 수동 요청한 묶음만,
+    // 확정 이미지가 없는 기존 건은 크론이 대기열에서 이어서 작성합니다.
     skippedAiStages: ["style_retry"],
   };
   await admin.from("content_automation_runs").update({

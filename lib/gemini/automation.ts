@@ -183,10 +183,7 @@ export type AutomationOperation = {
  * 상한을 넘거나 잠겨 있으면 GeminiAutomationBlocked 를 던지므로,
  * 호출하는 쪽에서 사용자에게 이유를 그대로 보여줄 수 있습니다.
  */
-export async function runBudgetedGeminiAutomation<T>(
-  input: AutomationOperation,
-  work: () => Promise<T>,
-): Promise<T> {
+async function checkedAutomationBudget(input: AutomationOperation) {
   const runtime = geminiRuntimeStatus();
   if (!runtime.enabled) {
     throw new GeminiAutomationBlocked(
@@ -216,6 +213,21 @@ export async function runBudgetedGeminiAutomation<T>(
         .filter(Boolean).join(" "),
     );
   }
+
+  return { plannedCalls, estimatedCostUsd, config };
+}
+
+/** A read-only preflight for actions that respond before running. The worker
+ * still checks and reserves its budget immediately before calling Gemini. */
+export async function assertGeminiAutomationAllowed(input: AutomationOperation): Promise<void> {
+  await checkedAutomationBudget(input);
+}
+
+export async function runBudgetedGeminiAutomation<T>(
+  input: AutomationOperation,
+  work: () => Promise<T>,
+): Promise<T> {
+  const { plannedCalls, estimatedCostUsd, config } = await checkedAutomationBudget(input);
 
   const operationId = crypto.randomUUID();
   const logId = await startAutomationLog({
