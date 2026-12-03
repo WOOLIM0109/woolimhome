@@ -12,6 +12,7 @@ import {
   safeArticleHtml,
 } from "@/lib/columns/data";
 import type { ColumnFaq, ColumnSource } from "@/lib/columns/types";
+import { normalizeColumnSlug } from "@/lib/columns/slug";
 import styles from "../../news/editorial.module.css";
 
 type Props = { params: Promise<{ slug: string }> };
@@ -19,7 +20,7 @@ type Props = { params: Promise<{ slug: string }> };
 export const revalidate = 300;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { slug } = await params;
+  const slug = normalizeColumnSlug((await params).slug);
   const post = await getPublishedColumn(slug);
   if (!post) return { title: "칼럼을 찾을 수 없습니다" };
 
@@ -40,7 +41,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function ColumnDetailPage({ params }: Props) {
-  const { slug } = await params;
+  const slug = normalizeColumnSlug((await params).slug);
   const [post, allPosts] = await Promise.all([
     getPublishedColumn(slug),
     getPublishedColumns(),
