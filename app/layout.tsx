@@ -6,7 +6,7 @@ import Footer from "@/components/Footer";
 import JsonLd from "@/components/JsonLd";
 import SiteMain from "@/components/SiteMain";
 import { site } from "@/data/site";
-import { DEFAULT_OG_IMAGE, SITE_URL, buildCanonical } from "@/lib/site-config";
+import { DEFAULT_OG_IMAGE, NAVER_SITE_VERIFICATION, SITE_URL, buildCanonical } from "@/lib/site-config";
 import { organizationSchema, serviceSchemas, websiteSchema } from "@/lib/schema";
 
 const pretendard = localFont({
@@ -19,7 +19,11 @@ const pretendard = localFont({
 });
 
 export const metadata: Metadata = {
-  verification: { google: "zx85k2SbiWhAUh3cJf8ywEjYyYydsrnnA61Q25DmY7k" },
+  verification: {
+    google: "zx85k2SbiWhAUh3cJf8ywEjYyYydsrnnA61Q25DmY7k",
+    // 네이버는 값이 들어온 뒤에만 실립니다. 자세한 사정은 site-config.ts 주석에 있습니다.
+    ...(NAVER_SITE_VERIFICATION ? { other: { "naver-site-verification": NAVER_SITE_VERIFICATION } } : {}),
+  },
   metadataBase: new URL(SITE_URL),
   title: {
     default: `${site.name} | 경영컨설팅·사업계획서·PPT·디자인`,
