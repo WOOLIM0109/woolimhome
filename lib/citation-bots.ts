@@ -22,8 +22,23 @@
  *  - `Claude-SearchBot` — 인용 대상 페이지 0건
  *  - `xAI-SearchBot`·`Reflectionbot` 등 — 경로당 1~2회, 전수 훑기 형태
  *
- * 울림에서 아직 판정하지 않은 것: `ExaUser` 26건. 이름 모양은 `ChatGPT-User` 와 같은
- * 「사용자 질의」 계열이지만, 경로당 반복을 재 보지 않았습니다. 재 보고 넣을지 정합니다.
+ * `ExaUser` 는 2026-12-07 에 재 보고 **넣었습니다.** 근거 두 가지입니다.
+ *
+ *  1. Exa 공식 문서(`https://exauser.crawler.exa.ai`, 2026-11-02 갱신)가 못 박아 둡니다 —
+ *     「사용자나 Exa API 로 만든 앱이 **지금의 내용**을 물을 때 그 자리에서 가져간다.
+ *     자동 훑기에는 쓰지 않는다. 그건 ExaSearchBot 이다.」 `GPTBot`/`ChatGPT-User`,
+ *     `ClaudeBot`/`Claude-User` 와 똑같이 **학습용 크롤러와 인출봇이 이름으로 갈려 있는** 구조입니다.
+ *  2. 운영 30일 실측(2026-11-06~12-06)이 문서와 맞습니다.
+ *     - 53건이 **25개 경로**에만 왔고, 그 25개는 `ExaSearchBot` 이 이미 훑은 63개의 **부분집합**입니다.
+ *       새 경로를 찾아다닌 흔적이 0건 — 훑는 봇이 아닙니다.
+ *     - 방문 간격 중앙값 **9.4시간**(1시간 초과 41/52). `ExaSearchBot` 처럼 몰아 훑지 않습니다.
+ *     - `robots.txt`·`sitemap.xml` 를 한 번도 요청하지 않았습니다.
+ *     - 81%가 칼럼이고, 가장 많이 가져간 글 한 편을 **14번** 되가져갔습니다.
+ *       이미 색인된 글을 자꾸 다시 꺼내는 것은 질의 시점 인출의 모양입니다.
+ *
+ * 이 숫자만 `ChatGPT-User` 와 다른 점: IP 대역이 2개뿐입니다(`ChatGPT-User` 는 14개).
+ * Exa 는 API 서비스라 **Exa 서버가 대신** 가져가므로, 최종 사용자 IP 가 아니라 Exa 쪽
+ * 대역이 찍히는 것이 구조상 맞습니다. 인용이 아니라는 근거로 읽지 말 것.
  */
 
 /** 인용 봇 이름. `lib/bot-detection.ts` 가 붙이는 `name` 과 같아야 합니다. */
@@ -33,6 +48,7 @@ export const CITATION_BOT_NAMES = [
   "Claude-User",
   "PerplexityBot",
   "Perplexity-User",
+  "ExaUser",
 ] as const;
 
 /** 판정용 Set. */
