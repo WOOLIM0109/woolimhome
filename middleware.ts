@@ -1,6 +1,6 @@
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { detectBot } from "@/lib/bot-detection";
-import { attributeBotPath } from "@/lib/bot-path-attribution";
+import { attributeBotPath, resolveImagePath } from "@/lib/bot-path-attribution";
 
 /**
  * script-src 의 'unsafe-inline' 은 일부러 남겨 둔 것입니다.
@@ -74,7 +74,13 @@ export function middleware(request: NextRequest, event: NextFetchEvent) {
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!supabaseUrl || !serviceRoleKey) return response;
 
-  const { pageKind, entitySlug } = attributeBotPath(pathname);
+  /**
+   * 이미지는 2026-12-07 부터 기록합니다. 그때까지는 matcher 가 이미지 요청을
+   * 통째로 빼고 있어서, 「이미지봇 0건」이 **안 왔다는 뜻이 아니라 안 적었다는
+   * 뜻**이었습니다.
+   */
+  const recordedPath = resolveImagePath(pathname, request.nextUrl.searchParams.get("url"));
+  const { pageKind, entitySlug } = attributeBotPath(recordedPath);
   const country = request.headers.get("x-vercel-ip-country")
     || request.headers.get("cf-ipcountry")
     || null;
@@ -96,7 +102,7 @@ export function middleware(request: NextRequest, event: NextFetchEvent) {
         page_kind: pageKind,
         entity_slug: entitySlug,
         user_agent: userAgent,
-        requested_path: pathname,
+        requested_path: recordedPath,
         ip_address: maskedIp(request),
         country,
       }),
@@ -109,5 +115,21 @@ export function middleware(request: NextRequest, event: NextFetchEvent) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff2?)$).*)"],
+  matcher: [
+    // 페이지. css·js·글꼴과 빌드 산출물(_next/static)은 내용이 아니라 뺍니다.
+    "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff2?)$).*)",
+    /**
+     * 이미지. 봇이 그림을 가져간 것도 보려고 2026-12-07 에 더했습니다.
+     *
+     * 이 둘만 더합니다 — `/images/*`(우리가 올리는 그림)과 next/image 최적화
+     * 경로. `_next/static` 은 그대로 뺍니다. 거기 있는 것은 빌드가 만든
+     * 해시 파일이라 「어느 그림을 봤나」와 상관이 없습니다.
+     *
+     * 비용 — 이제 **사람이 그림을 받을 때도** 이 함수가 한 번 돕니다(엣지 호출).
+     * 봇이 아니면 곧바로 빠져나오고, 이 사이트는 30일 봇 방문이 3,858건
+     * 수준이라 늘어나는 양이 문제가 되지 않는다고 보았습니다.
+     */
+    "/images/:path*",
+    "/_next/image",
+  ],
 };

@@ -55,6 +55,13 @@ interface DashboardData {
   excluded?: string[];
   unidentifiedAgents?: UnidentifiedAgent[];
   unidentifiedTotal?: number;
+  /**
+   * 이미지 인출. 위의 `total`·`aiHits`·`citationHits` 에는 **들어 있지
+   * 않습니다** — 그림을 받아 간 것은 글을 읽은 것이 아니므로 따로 셉니다.
+   */
+  assetHits?: number;
+  byAssetPath?: KeyCount[];
+  byAssetBot?: KeyCount[];
   recent: LogRow[];
   error?: string;
 }
@@ -72,6 +79,9 @@ const PAGE_LABELS: Record<string, string> = {
   news: "알림마당",
   contact: "상담신청",
   other: "기타",
+  // 이미지는 페이지 유형 표에 섞이지 않습니다(API 가 집계에서 떼어 냄).
+  // 옛 기록을 다시 읽는 경우를 대비해 이름만 남겨 둡니다.
+  asset: "이미지 파일",
 };
 const DOW_LABELS = ["일", "월", "화", "수", "목", "금", "토"];
 const COLORS = ["#ef762f", "#2f766d", "#326b9a", "#8a5d9f", "#be8a27", "#b84e5b", "#4f6f52", "#6d665f"];
@@ -351,6 +361,40 @@ export default function BotTrafficPage() {
         <Ranking title="많이 방문한 경로" rows={data?.byPath || []} />
         <Ranking title="방문 국가" rows={data?.byCountry || []} />
       </section>
+
+      <section className="mt-6 grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
+        <Ranking title="봇이 가져간 이미지" rows={data?.byAssetPath || []} />
+        <article className="border border-[var(--line)] bg-white p-5">
+          <h2 className="font-bold">이미지는 왜 따로 세는가</h2>
+          <div className="mt-4 space-y-3 text-sm leading-relaxed text-[var(--muted)]">
+            <p>
+              <strong className="text-[var(--fg)]">{(data?.assetHits || 0).toLocaleString()}건</strong>
+              {" "}— 봇이 그림 파일을 받아 간 횟수입니다. 위의 「전체 봇 방문」·「인용」·「AI·LLM 봇
+              전체」에는 <strong className="text-[var(--fg)]">들어 있지 않습니다.</strong>
+            </p>
+            <p>
+              그림을 받아 간 것은 <strong className="text-[var(--fg)]">글을 읽은 것이 아닙니다.</strong>
+              {" "}한데 섞으면 그림 한 장이 「AI가 우리 글을 가져갔다」로 올라가 숫자가 부풉니다.
+              그래서 글 건수와 갈라 둡니다.
+            </p>
+            <p>
+              <strong className="text-[var(--fg)]">2026-12-07 부터 셉니다.</strong> 그 전에는 이미지 요청을
+              기록하지 않았습니다 — 그래서 그 전 기간이 0건인 것은 <strong className="text-[var(--fg)]">
+              안 왔다는 뜻이 아니라 안 적었다는 뜻</strong>입니다.
+            </p>
+            <p>
+              next/image 로 띄운 그림은 주소가 <code>/_next/image?url=…</code> 로 오지만, 여기에는
+              원래 파일 경로로 되돌려 적습니다. 크기만 다른 같은 그림은 한 줄로 묶입니다.
+            </p>
+          </div>
+        </article>
+      </section>
+
+      {(data?.byAssetBot?.length || 0) > 0 && (
+        <section className="mt-6 grid gap-5 lg:grid-cols-2">
+          <Ranking title="이미지를 가져간 봇" rows={data?.byAssetBot || []} />
+        </section>
+      )}
 
       <div className="mt-6"><DailyMatrix matrix={data?.matrix || { days: [], rows: [] }} /></div>
       <div className="mt-6"><HourHeatmap rows={data?.dowHour || []} /></div>
