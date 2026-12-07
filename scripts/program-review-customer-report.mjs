@@ -60,9 +60,10 @@ for (const row of rows) {
   lines.push(`## ${clean(row.name)}`, "", `후보 ${Number(row.candidate) || 0}건 / 정보 부족 ${Number(row.unknown) || 0}건 / 불일치 ${Number(row.mismatch) || 0}건`, "");
   const matches = row.top_matches;
   if (!matches.length) { lines.push("매칭된 공고 없음", ""); continue; }
-  lines.push("| 공고 | 판정 | 점수 | 마감 | 정독 선정 | 확인할 사항 |", "|---|---|---:|---|---|---|");
+  lines.push("| 공고 | 판정 | 마감 | 정독 선정 | 확인할 사항 |", "|---|---|---|---|---|");
   for (const match of matches) {
-    lines.push(`| ${clean(match.title)} | ${clean(match.verdict)} | ${Number(match.score) || 0} | ${clean(match.deadline_at)} | ${match.selected_for_reading ? "예" : "아니오"} | ${clean((match.reasons ?? []).join("; "))} |`);
+    // 점수 칸은 뺐다 — 규칙 ⑥ 으로 점수가 늘 0 이라 뜻이 없다 (2026-12-08).
+    lines.push(`| ${clean(match.title)} | ${clean(match.verdict)} | ${clean(match.deadline_at)} | ${match.selected_for_reading ? "예" : "아니오"} | ${clean((match.reasons ?? []).join("; "))} |`);
     listed++;
   }
   lines.push("");

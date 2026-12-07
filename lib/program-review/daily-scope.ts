@@ -50,36 +50,58 @@ export function isPolicyFundProduct(externalId: string | null | undefined) {
 }
 
 /**
- * ④ **돈을 주는 공고가 아닌 것**. 수요조사·설문·설명회·공모전·교육 따위입니다.
+ * ④ **돈을 주는 공고가 아닌 것.**
  *
  * 왜 필요한가 (실측 2026-12-07): 이엘그룹에게 미리 골라 둔 2건 중 하나가
  * **「부산광역시 신규 규제자유특구 사업발굴 수요조사 공고」** 였습니다.
  * 수요조사는 돈이 나오지 않습니다. 이런 것이 '맞는 지원사업' 으로 한 번 나가면
  * 그 한 번으로 믿음이 깨집니다.
  *
- * ★ **두 묶음으로 나눕니다.** 제목만 보고 거르면 돈이 함께 나오는 공고를 놓칩니다.
- *   수집기 DB 의 살아 있는 공고 1,513건에 한 묶음으로 돌려 보았더니, 실제로
- *   **「울주군 소상공인 직원 신규채용 인건비 지원사업」·「경남 채용연계 청년일자리
- *   지원사업」** 이 '채용' 때문에 걸렸습니다. 둘 다 돈이 나오는 공고입니다.
+ * ★ **수집기가 이미 하는 일을 다시 하지 않습니다.** 수집기
+ *   (`gonggo/publish/kind.py` 의 `aside_label`)는 제목뿐 아니라 **본문에서 읽은
+ *   지원금액과 지원형태**까지 보고 교육·행사·채용을 가려 `event_like` 로
+ *   보내 주고, 전달 쪽은 그것을 이미 씁니다. 그쪽이 더 잘 압니다.
  *
- *   - `확실` — 돈이 나오지 않는 것이 분명한 말. 고객사에게 보내는 길에서 **뺍니다.**
- *   - `아마` — 돈이 함께 나올 수 있는 말. 빼지 않고, **뒤로 밀고 미리 고르지만
- *     않습니다.** 직원이 목록에서 보고 직접 고를 수 있습니다.
+ *   처음에는 설명회·세미나·워크숍·아카데미·채용까지 여기서 다시 걸렀는데,
+ *   수집기 DB 5,149건으로 맞대 보니 **수집기가 지원사업으로 본 것을 58건이나
+ *   막고 있었습니다** — 「중소기업 혁신바우처(채용지원) 사업」·「울주군 소상공인
+ *   직원 신규채용 인건비 지원사업」·「중소기업 연구인력지원사업(채용…)」 같은
+ *   것들입니다. 전부 돈이 나옵니다. 그래서 **수집기가 보지 않는 말만** 남겼습니다.
+ *
+ *   - `확실` — 수요조사·설문·공청회·포상처럼 돈이 나오지 않는 것이 분명한 말.
+ *     고객사에게 보내는 길에서 **뺍니다.**
+ *   - `아마` — 공모전·경진대회. 상금이나 사업화 자금이 붙기도 합니다. 빼지 않고,
+ *     **뒤로 밀고 미리 고르지만 않습니다.** 직원이 목록에서 보고 고를 수 있습니다.
+ *
+ * ★ **자리싸움 규칙**도 수집기에서 가져왔습니다. 주겠다고 못 박은 말이 **뒤에**
+ *   오면 지원사업입니다 — 한국말은 뒤에 오는 말이 용건입니다. 「…수요조사를
+ *   거쳐 **사업화 지원**」 같은 제목이 여기서 삽니다.
  */
-const NON_GRANT_SURE = new RegExp([
-  "수요\\s*조사", "실태\\s*조사", "설문", "의견\\s*수렴", "의견\\s*조회",
-  "설명회", "간담회", "공청회", "박람회\\s*참관",
-  "포상", "시상식", "세미나", "컨퍼런스",
-].join("|"));
-const NON_GRANT_MAYBE = new RegExp([
-  "공모전", "경진\\s*대회", "경연\\s*대회",
-  "교육생\\s*모집", "아카데미", "워크\\s*숍", "워크숍",
-  "채용", "인턴\\s*모집",
-].join("|"));
+const NON_GRANT_SURE = [
+  "수요조사", "수요 조사", "실태조사", "실태 조사", "설문",
+  "의견수렴", "의견 수렴", "의견조회", "의견 조회", "공청회",
+  "포상", "시상식",
+];
+const NON_GRANT_MAYBE = ["공모전", "경진대회", "경진 대회", "경연대회", "경연 대회"];
+/** 주겠다고 못 박은 말. 위의 말보다 **뒤에** 오면 지원사업이다. */
+const GRANT_WORDS = [
+  "지원사업", "지원 사업", "지원금", "보조금", "바우처",
+  "사업화", "사업비", "인건비", "융자", "출연금",
+];
 
-/** 돈이 나오지 않는 것이 **분명한** 공고인가. 전달에서 빼는 기준이다. */
+/** 이 낱말들이 제목에서 **마지막으로** 나온 자리. 하나도 없으면 -1. */
+function lastIndexOfAny(title: string, words: readonly string[]) {
+  return words.reduce((last, word) => Math.max(last, title.lastIndexOf(word)), -1);
+}
+function nonGrant(title: string | null | undefined, words: readonly string[]) {
+  if (typeof title !== "string") return false;
+  const found = lastIndexOfAny(title, words);
+  return found >= 0 && found > lastIndexOfAny(title, GRANT_WORDS);
+}
+
+/** 돈이 나오지 않는 것이 **분명한** 공고인가. 고객사 전달에서 빼는 기준이다. */
 export function isSurelyNonGrant(title: string | null | undefined) {
-  return typeof title === "string" && NON_GRANT_SURE.test(title);
+  return nonGrant(title, NON_GRANT_SURE);
 }
 
 /**
@@ -87,7 +109,28 @@ export function isSurelyNonGrant(title: string | null | undefined) {
  * 여기 걸려도 목록에서 사라지지는 않는다.
  */
 export function isNonGrantNotice(title: string | null | undefined) {
-  return typeof title === "string" && (NON_GRANT_SURE.test(title) || NON_GRANT_MAYBE.test(title));
+  return isSurelyNonGrant(title) || nonGrant(title, NON_GRANT_MAYBE);
+}
+
+/**
+ * ③ 의 안전장치 — 제목에 **시·도 이름이 박혀 있는가.**
+ *
+ * `required_certifications` 과 달리 `regions` 가 비어 있다는 것은 '공고에 지역
+ * 제한이 없다' 가 아니라 **'근거와 함께 지역을 확정하지 못했다'** 입니다.
+ * 수집기 DB 실측(2026-12-08): `regions` 가 빈 공고 중 **제목에 광역 지역명이
+ * 박힌 것이 41건**이고, 그중 「2026년 **충북** IP 디딤돌 프로그램」·「2026년
+ * **전남** 창업BuS 프로그램」처럼 전국 단위 게시판에 올라온 것이 여럿입니다.
+ *
+ * 제목이 지역을 말하고 있으면 ③ 을 적용하지 않습니다 — 예전처럼 '확인 필요' 로
+ * 둡니다. 덜 단정하는 쪽으로 기웁니다.
+ */
+const BROAD_REGIONS = [
+  "서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종",
+  "경기", "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주",
+  "충청", "전라", "경상",
+];
+export function mentionsBroadRegion(title: string | null | undefined) {
+  return typeof title === "string" && BROAD_REGIONS.some((name) => title.includes(name));
 }
 
 /** 매일 정독 목록에서 아예 빼는 것. 지금은 정책자금 상품뿐입니다. */

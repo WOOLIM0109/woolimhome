@@ -1,6 +1,6 @@
 import type { Requirements } from "./requirements";
 import type { MatchProfile } from "./profiles";
-import { isNationwideSource } from "./daily-scope.ts";
+import { isNationwideSource, mentionsBroadRegion } from "./daily-scope.ts";
 
 export type ProgramMatch = {
   targetKind: MatchProfile["targetKind"];
@@ -20,6 +20,8 @@ export type MatchOptions = {
    * 주지 않으면 예전처럼 '확인 필요' 로 남는다 — 모르면 사람을 부르는 쪽이다.
    */
   sourceCategory?: string | null;
+  /** 공고 제목. 규칙 ③ 의 안전장치에만 쓴다 (제목이 지역을 말하면 '전국' 으로 보지 않는다) */
+  programTitle?: string | null;
 };
 export type RankedProgramMatch = ProgramMatch & { programId: string };
 // 6: 1단계 규칙 ①~⑥ (2026-12-08). 인증으로 탈락시키지 않고, 빈 인증 목록을
@@ -143,9 +145,13 @@ function certification(value: string) {
  *
  * ★ 규칙 ② (2026-12-08). 빈 목록 `[]` 은 '하나도 없음' 이 아니라 **'모름'** 이다.
  *   예전에는 `certifications !== null` 만 보아서, 아무도 물어본 적 없는 빈칸이
- *   "확인해 봤더니 하나도 없다" 로 읽혔다. 그 탓에 (주)이엘그룹·주식회사
- *   선랑제이디씨가 인증을 이유로 떨어졌다 (실측 2026-12-07). 두 곳 모두
- *   인증 칸은 처음부터 비어 있었을 뿐이다.
+ *   "확인해 봤더니 하나도 없다" 로 읽힐 수 있었다.
+ *
+ *   ※ 2026-12-07 에 (주)이엘그룹·주식회사 선랑제이디씨가 인증을 이유로
+ *     '제외' 까지 간 것을 **이 규칙만으로 설명하지는 못한다.** 프로필 만드는
+ *     쪽이 `certifications_complete` 를 늘 참/거짓으로 채우므로, 거짓이면
+ *     예전 코드도 '확인 필요' 로 두었다. 그 제외를 실제로 막는 것은 규칙 ①
+ *     (인증으로는 떨어뜨리지 않는다) 이다. 이 규칙은 그 뒤를 받친다.
  *
  *   '정말 하나도 없다' 를 말하려면 `certificationsComplete: true` 를 함께
  *   적어야 한다. 빈칸과 '없음' 은 다른 말이다.
@@ -370,13 +376,24 @@ export function matchProgram(requirements: Requirements, profiles: MatchProfile[
     // 인증 칸이 비어 있는 것은 **이 공고가 인증을 물을 때만** 흠이다. 묻지 않는
     // 공고에까지 '정보 부족' 을 붙이면 모든 카드가 '조건부 후보' 가 되어, 정말
     // 확인할 것이 있는 카드가 묻힌다 (2026-12-07: 후보의 97%가 이미 조건부였다).
-    // 프로필이 스스로 '인증 칸 비었음' 이라고 적어 보낸 것은 위에서 이미 들어온다.
-    if (certificationsAsked && !certificationsComplete(profile)) missing.add("certifications");
+    //
+    // ★ 더하는 것만으로는 모자라고 **빼야 한다.** 프로필 만드는 쪽이
+    //   (`profiles.ts`) 인증 목록이 완전하지 않으면 `missingFields` 에 늘
+    //   'certifications' 를 담아 보내므로, 위의 `new Set(profile.missingFields)`
+    //   에 이미 들어와 있다.
+    if (certificationsAsked) { if (!certificationsComplete(profile)) missing.add("certifications"); }
+    else for (const field of [...missing]) if (/certificat|인증/i.test(field)) missing.delete(field);
     if (missing.size) unknowns.push(`프로필 확인 필요(정보 부족): ${[...missing].sort().join(", ")}`);
-    if (!regions && isNationwideSource(options.sourceCategory)) {
+    if (!regions && isNationwideSource(options.sourceCategory)
+      && !mentionsBroadRegion(options.programTitle)) {
       // ★ 규칙 ③ (2026-12-08). 전국 단위 기관 공고에 지역 제한 문장이 없으면
       //   **없는 것이 정상**이다. 까닭은 `daily-scope.ts` 에 적어 두었다.
-      positives.push("확인된 지역 일치: 전국 대상 (전국 단위 기관 공고에 지역 제한 문장이 없음)");
+      //
+      // ★ 문장은 아래 '전국 대상' 가지와 **글자까지 같아야 한다.** 전달 쪽이
+      //   글자로 가린다 — `customer-delivery.ts` 의 `NATIONWIDE` 와 다르면
+      //   '고객사 지역이 직접 맞았다' 로 읽혀 **자동으로 미리 골라지고 그대로
+      //   나간다.** 부산 회사에 경기 공고가 가는 것을 막으려고 둔 잠금이다.
+      positives.push("확인된 지역 일치: 전국 대상");
     }
     else if (!regions) unknowns.push("공고 지역 요건의 확정 근거 정보 부족");
     else if (simpleRegion && allowedRegions.has("전국")) positives.push("확인된 지역 일치: 전국 대상");
