@@ -23,6 +23,18 @@ const BASELINE = [
   ["/api/cron/retention", "40 20 * * *"],
 ];
 const REVIEW_PATH = "/api/cron/program-review";
+/**
+ * 2026-12-08: 매칭 예약을 **멈춰 두었다.** 대표 지시(기획을 다시 잡는 동안).
+ *
+ * 왜 적어 두나. 이 검사는 원래 "이 두 줄이 vercel.json 에 그대로 있어야 한다" 를
+ * 지키던 자리다. 그 두 줄을 지우면서 검사를 같이 지우면, 나중에 되살릴 때 아침
+ * 창(한국시간 평일 08~10시, 2분마다)을 다시 계산해야 한다. 그래서 **시각 계산은
+ * 그대로 두고**, vercel.json 에 그 줄이 **없는지**를 지키는 쪽으로 바꾼다.
+ *
+ * 되살리려면 vercel.json 의 crons 끝에 아래 두 줄을 다시 넣고, 이 파일에서
+ * PAUSED 를 false 로 바꾼다. 아래 시각 계산이 그 두 줄을 이미 검증한다.
+ */
+const PAUSED = true;
 const REVIEW_SCHEDULES = ["*/2 23 * * 0-4", "*/2 0 * * 1-5"];
 const pairKey = ([path, schedule]) => JSON.stringify([path, schedule]);
 
@@ -58,7 +70,8 @@ export function compileCron(expression) {
 
 export function verifyReviewCrons(config) {
   assert.ok(config && Array.isArray(config.crons), "Missing cron configuration");
-  assert.equal(config.crons.length, 15, "Expected thirteen preserved jobs plus two review jobs");
+  assert.equal(config.crons.length, PAUSED ? 13 : 15,
+    PAUSED ? "Expected thirteen preserved jobs and no review job" : "Expected thirteen preserved jobs plus two review jobs");
   for (const cron of config.crons) {
     assert.equal(typeof cron.path, "string");
     assert.equal(typeof cron.schedule, "string");
@@ -68,8 +81,10 @@ export function verifyReviewCrons(config) {
   assert.deepEqual(original.map(cron => pairKey([cron.path, cron.schedule])).sort(), BASELINE.map(pairKey).sort(),
     "An existing cron path or schedule changed");
   const review = config.crons.filter(cron => cron.path === REVIEW_PATH);
-  assert.deepEqual(review.map(cron => cron.schedule).sort(), [...REVIEW_SCHEDULES].sort(), "Unexpected review schedules");
-  const matches = review.map(cron => compileCron(cron.schedule));
+  if (PAUSED) assert.equal(review.length, 0, "매칭 예약은 멈춰 두었다 — 되살리려면 PAUSED 를 false 로 바꾼다");
+  else assert.deepEqual(review.map(cron => cron.schedule).sort(), [...REVIEW_SCHEDULES].sort(), "Unexpected review schedules");
+  // 시각 계산은 **적어 둔 표현식**으로 한다. 멈춰 둔 동안에도 되살릴 값이 옳은지 지킨다.
+  const matches = REVIEW_SCHEDULES.map(compileCron);
   const formatter = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
     weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
@@ -101,6 +116,7 @@ export function verifyReviewCrons(config) {
   assert.equal(verifiedWeekdays, 10);
   assert.equal(totalInvocations, 600);
   return { existingCronsPreserved: original.length, reviewCrons: review.length, totalCrons: config.crons.length,
+    reviewPaused: PAUSED, restoreSchedules: [...REVIEW_SCHEDULES],
     checkedUtcDays: 14, checkedMinutes, verifiedKstWeekdays: verifiedWeekdays,
     invocationsPerWeekday: 60, weekendInvocations, totalInvocations };
 }
