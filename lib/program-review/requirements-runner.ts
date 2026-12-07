@@ -30,6 +30,17 @@ async function attemptedBefore(admin: Admin, programId: string, inputHash: strin
   return Array.isArray(data) && data.length > 0;
 }
 /** 대표 PC 수집기가 넣은 공고인가. */
+/**
+ * 공고를 올린 게시판의 분류(`openchat_sources.category`). 규칙 ③ 이 '전국 단위
+ * 기관' 을 가리는 데 씁니다. 조회는 한 줄짜리 중첩이라 객체 또는 배열로 옵니다.
+ * 읽지 못하면 `null` — 그러면 예전처럼 '지역 근거 부족' 으로 남습니다.
+ */
+function sourceCategory(row: { source?: unknown }): string | null {
+  const source = Array.isArray(row.source) ? row.source[0] : row.source;
+  const value = source && typeof source === "object" ? (source as { category?: unknown }).category : null;
+  return typeof value === "string" ? value : null;
+}
+
 async function collectorOwned(admin: Admin, programId: string) {
   const { data, error } = await admin.from("openchat_programs")
     .select("collector:raw_payload->>collector").eq("id", programId).maybeSingle();
@@ -278,13 +289,15 @@ export async function runRequirementsTask(options: Options = {}) {
           .select("program_id").maybeSingle();
         if (keepError) throw new Error("요건 원문 상태 갱신 실패");
         if (!kept) return false;            // 그 사이에 수집기가 새 요건을 보냈다. 다음 실행에서 판정한다.
-        const current = await admin.from("openchat_programs").select("status,deadline_at").eq("id", program.id).maybeSingle();
+        const current = await admin.from("openchat_programs").select("status,deadline_at,source:openchat_sources(category)")
+          .eq("id", program.id).maybeSingle();
         if (current.error || !current.data) throw new Error("매칭 전 공고 상태 확인 실패");
         if ((!includeExcluded && current.data.status === "excluded")
           || (current.data.deadline_at && Date.parse(current.data.deadline_at) < clock())) return false;
         // 경고 문구는 수집기가 요건을 뽑을 때의 원문 상태를 따른다.
         const matches = withCautions(
-          matchProgram(existing.requirements as Requirements, profiles, { now: new Date(clock()), programDeadlineAt: current.data.deadline_at }),
+          matchProgram(existing.requirements as Requirements, profiles,
+            { now: new Date(clock()), programDeadlineAt: current.data.deadline_at, sourceCategory: sourceCategory(current.data) }),
           existing.source_complete !== false, existing.input_truncated === true);
         const { error: matchError } = await admin.rpc("save_openchat_program_matches", {
           p_program_id: program.id, p_review_date: date, p_input_hash: existing.input_hash, p_matches: matches,
@@ -572,12 +585,14 @@ export async function runRequirementsTask(options: Options = {}) {
           continue;
         }
       }
-      const current = await admin.from("openchat_programs").select("status,deadline_at").eq("id", program.id).maybeSingle();
+      const current = await admin.from("openchat_programs").select("status,deadline_at,source:openchat_sources(category)")
+          .eq("id", program.id).maybeSingle();
       if (current.error || !current.data) throw new Error("매칭 전 공고 상태 확인 실패");
       if ((!includeExcluded && current.data.status === "excluded")
         || (current.data.deadline_at && Date.parse(current.data.deadline_at) < clock())) continue;
       const matches = withCautions(
-        matchProgram(requirements, profiles, { now: new Date(clock()), programDeadlineAt: current.data.deadline_at }),
+        matchProgram(requirements, profiles,
+        { now: new Date(clock()), programDeadlineAt: current.data.deadline_at, sourceCategory: sourceCategory(current.data) }),
         matchComplete, matchTruncated);
       const { error: matchError } = await admin.rpc("save_openchat_program_matches", {
         p_program_id: program.id, p_review_date: date, p_input_hash: matchHash, p_matches: matches,

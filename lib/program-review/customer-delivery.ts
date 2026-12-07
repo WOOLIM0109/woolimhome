@@ -1,4 +1,5 @@
 import { compactSummary, decodeEntities, formatDeadline } from "../openchat/post-format.ts";
+import { outsideCustomerDelivery } from "./daily-scope.ts";
 
 /**
  * 고객사 전달 문구 (2026-11-26)
@@ -11,14 +12,20 @@ import { compactSummary, decodeEntities, formatDeadline } from "../openchat/post
  * - '후보' 만 다룹니다. '확인 필요' 와 '제외' 는 넣지 않습니다.
  *   '조건부 후보'(일부 요건은 아직 모름)는 넣되, 확인할 점을 한 줄 붙입니다.
  * - 마감이 지났거나 제외된 공고, 교육·행사 공고, 이미 보낸 공고는 뺍니다.
+ * - ★ 규칙 ④⑤ (2026-12-08). **수요조사·설문·설명회·공모전·교육 공고와 정책자금
+ *   상품도 뺍니다.** 2026-12-07 에 이엘그룹에게 미리 골라 둔 2건 중 하나가
+ *   「부산광역시 신규 규제자유특구 사업발굴 수요조사 공고」였습니다 — 수요조사는
+ *   돈이 나오지 않습니다. 이런 것이 한 번 나가면 그 한 번으로 믿음이 깨집니다.
+ *   정책자금 상품은 공고가 아니라 우리 상품표라 이 길로 보내지 않습니다.
  * - ★ **'후보' 는 대부분 지역만 맞은 것입니다** (2026-11-25 실측: 고객사 후보 966건 중
  *   지역만 486 · 사업자 유형만 161, 분야가 맞은 것은 24). 그대로 다 넣으면 화장품 회사에
  *   'AI 숏폼 워크숍' · '수산자원보호 직불제' 가 갑니다. 그래서 **분야·업종·필수 인증이 맞고(`strong`)
  *   지역까지 확인된 공고만 미리 골라 둡니다**(`suggested`). 분야만 맞고 지역을 모르는 공고는
  *   부산 회사에 '경기 연천군' 공고가 가는 일이 생겨서 고르지 않습니다(같은 날 실측).
  *   나머지는 목록에만 보이고, 직원이 골라야 문구에 들어갑니다.
- * - 미리 고르는 것은 고객사당 최대 5건. 근거가 센 것, 조건부가 아닌 것, 점수가 높은 것,
- *   마감이 가까운 것 순입니다. 화면 목록은 30건까지 보여 줍니다.
+ * - 미리 고르는 것은 고객사당 최대 5건. 근거가 센 것, 조건부가 아닌 것, 원문에서
+ *   확인된 근거가 많은 것, 마감이 가까운 것 순입니다. 화면 목록은 30건까지 보여 줍니다.
+ *   (★ 규칙 ⑥ 2026-12-08 — 점수로 가르던 자리입니다. 점수는 이제 늘 0 입니다.)
  *
  * 규칙으로만 만듭니다. AI 를 부르지 않습니다.
  */
@@ -48,6 +55,8 @@ export type DeliveryProgram = {
   id: string; title: string; source_url: string | null; deadline_at: string | null; status: string;
   /** 수집기가 교육·행사로 표시한 공고 */
   event_like?: boolean;
+  /** `funds:` 로 시작하면 우리 정책자금 상품이다 (규칙 ⑤). 없으면 옛 자료 — 공고로 본다 */
+  external_id?: string | null;
 };
 export type DeliveryRequirement = {
   support_amount_text?: unknown; submission_documents?: unknown;
@@ -154,6 +163,9 @@ function deadlineOf(program: DeliveryProgram, requirement: DeliveryRequirement |
 }
 function live(program: DeliveryProgram, deadline: string | null, now: Date) {
   if (program.status === "excluded" || program.event_like) return false;
+  // ★ 규칙 ④⑤ — 제목이 수요조사·설명회·공모전·교육인 것과 정책자금 상품은
+  //   고객사에게 보내는 길에서 뺀다. 판정과 화면에는 그대로 남는다.
+  if (outsideCustomerDelivery(program)) return false;
   if (deadline === null) return true;
   const time = Date.parse(deadline);
   return Number.isFinite(time) && time >= now.getTime();
@@ -232,7 +244,7 @@ export function buildCustomerDeliveries(input: {
       // 직원이 손으로 고를 때 지역 근거가 있는 것(고객사 지역·전국)이 지역을 모르는 것보다 위에 온다
       || Number(b.region_confirmed || b.nationwide) - Number(a.region_confirmed || a.nationwide)
       || Number(a.conditional) - Number(b.conditional)
-      || b.score - a.score
+      || b.reasons.length - a.reasons.length
       || deadlineOrder(a.deadline_at) - deadlineOrder(b.deadline_at) || a.title.localeCompare(b.title, "ko"));
     const shown = items.slice(0, DELIVERY_LIST_LIMIT);
     const picked = shown.filter(item => item.ready).slice(0, DELIVERY_LIMIT);
