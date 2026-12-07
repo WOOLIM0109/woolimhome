@@ -293,8 +293,9 @@ export function foldSameOwnerEntities(
     if (indexes.length < 2) continue;
     const best = [...indexes].sort((left, right) => {
       const a = matches[left], b = matches[right];
+      // ★ 규칙 ⑥ — 점수로 가리던 자리다. 점수는 이제 늘 0 이라 가름이 되지 않는다.
       return quality(a) - quality(b)
-        || (Number.isFinite(b.score) ? b.score : 0) - (Number.isFinite(a.score) ? a.score : 0)
+        || b.reasons.filter(isConfirmed).length - a.reasons.filter(isConfirmed).length
         || (a.targetName < b.targetName ? -1 : a.targetName > b.targetName ? 1 : 0);
     })[0];
     const keep = matches[best];
