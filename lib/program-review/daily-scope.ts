@@ -57,20 +57,37 @@ export function isPolicyFundProduct(externalId: string | null | undefined) {
  * 수요조사는 돈이 나오지 않습니다. 이런 것이 '맞는 지원사업' 으로 한 번 나가면
  * 그 한 번으로 믿음이 깨집니다.
  *
- * ★ **거르지 않고 뒤로 미는 쪽**이 기본입니다 (`agent-api.today`). 제목만 보고
- *   거르면 '창업 교육 + 사업화 자금' 처럼 돈이 함께 나오는 공고를 놓칩니다.
- *   고객사에게 **보내는** 길에서만 뺍니다 (`customer-delivery`).
+ * ★ **두 묶음으로 나눕니다.** 제목만 보고 거르면 돈이 함께 나오는 공고를 놓칩니다.
+ *   수집기 DB 의 살아 있는 공고 1,513건에 한 묶음으로 돌려 보았더니, 실제로
+ *   **「울주군 소상공인 직원 신규채용 인건비 지원사업」·「경남 채용연계 청년일자리
+ *   지원사업」** 이 '채용' 때문에 걸렸습니다. 둘 다 돈이 나오는 공고입니다.
+ *
+ *   - `확실` — 돈이 나오지 않는 것이 분명한 말. 고객사에게 보내는 길에서 **뺍니다.**
+ *   - `아마` — 돈이 함께 나올 수 있는 말. 빼지 않고, **뒤로 밀고 미리 고르지만
+ *     않습니다.** 직원이 목록에서 보고 직접 고를 수 있습니다.
  */
-const NON_GRANT_TITLE = new RegExp([
+const NON_GRANT_SURE = new RegExp([
   "수요\\s*조사", "실태\\s*조사", "설문", "의견\\s*수렴", "의견\\s*조회",
   "설명회", "간담회", "공청회", "박람회\\s*참관",
-  "공모전", "경진\\s*대회", "경연\\s*대회", "포상", "시상",
-  "교육생\\s*모집", "아카데미", "워크\\s*숍", "워크숍", "세미나", "컨퍼런스",
+  "포상", "시상식", "세미나", "컨퍼런스",
+].join("|"));
+const NON_GRANT_MAYBE = new RegExp([
+  "공모전", "경진\\s*대회", "경연\\s*대회",
+  "교육생\\s*모집", "아카데미", "워크\\s*숍", "워크숍",
   "채용", "인턴\\s*모집",
 ].join("|"));
 
+/** 돈이 나오지 않는 것이 **분명한** 공고인가. 전달에서 빼는 기준이다. */
+export function isSurelyNonGrant(title: string | null | undefined) {
+  return typeof title === "string" && NON_GRANT_SURE.test(title);
+}
+
+/**
+ * 지원사업이 아닐 **가능성이 있는** 공고인가. 뒤로 밀고 미리 고르지 않는 기준이다.
+ * 여기 걸려도 목록에서 사라지지는 않는다.
+ */
 export function isNonGrantNotice(title: string | null | undefined) {
-  return typeof title === "string" && NON_GRANT_TITLE.test(title);
+  return typeof title === "string" && (NON_GRANT_SURE.test(title) || NON_GRANT_MAYBE.test(title));
 }
 
 /** 매일 정독 목록에서 아예 빼는 것. 지금은 정책자금 상품뿐입니다. */
@@ -78,7 +95,10 @@ export function outsideDailyReading(program: { external_id?: string | null }) {
   return isPolicyFundProduct(program.external_id);
 }
 
-/** 고객사에게 보내는 길에서 빼는 것. 정책자금 상품과 돈이 아닌 공고. */
+/**
+ * 고객사에게 보내는 길에서 **빼는** 것. 정책자금 상품과, 돈이 아닌 것이 분명한 공고.
+ * '아마' 묶음은 여기서 빼지 않는다 — 목록에는 두고 미리 고르지만 않는다.
+ */
 export function outsideCustomerDelivery(program: { external_id?: string | null; title?: string | null }) {
-  return isPolicyFundProduct(program.external_id) || isNonGrantNotice(program.title);
+  return isPolicyFundProduct(program.external_id) || isSurelyNonGrant(program.title);
 }

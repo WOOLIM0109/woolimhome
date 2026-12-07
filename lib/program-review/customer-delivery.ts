@@ -1,5 +1,5 @@
 import { compactSummary, decodeEntities, formatDeadline } from "../openchat/post-format.ts";
-import { outsideCustomerDelivery } from "./daily-scope.ts";
+import { isNonGrantNotice, outsideCustomerDelivery } from "./daily-scope.ts";
 
 /**
  * 고객사 전달 문구 (2026-11-26)
@@ -12,11 +12,13 @@ import { outsideCustomerDelivery } from "./daily-scope.ts";
  * - '후보' 만 다룹니다. '확인 필요' 와 '제외' 는 넣지 않습니다.
  *   '조건부 후보'(일부 요건은 아직 모름)는 넣되, 확인할 점을 한 줄 붙입니다.
  * - 마감이 지났거나 제외된 공고, 교육·행사 공고, 이미 보낸 공고는 뺍니다.
- * - ★ 규칙 ④⑤ (2026-12-08). **수요조사·설문·설명회·공모전·교육 공고와 정책자금
- *   상품도 뺍니다.** 2026-12-07 에 이엘그룹에게 미리 골라 둔 2건 중 하나가
+ * - ★ 규칙 ④⑤ (2026-12-08). **수요조사·설명회·포상 같은 공고와 정책자금 상품을
+ *   뺍니다.** 2026-12-07 에 이엘그룹에게 미리 골라 둔 2건 중 하나가
  *   「부산광역시 신규 규제자유특구 사업발굴 수요조사 공고」였습니다 — 수요조사는
  *   돈이 나오지 않습니다. 이런 것이 한 번 나가면 그 한 번으로 믿음이 깨집니다.
  *   정책자금 상품은 공고가 아니라 우리 상품표라 이 길로 보내지 않습니다.
+ *   공모전·경진대회·교육처럼 **돈이 함께 나올 수 있는** 것은 빼지 않고, 미리
+ *   고르지만 않습니다 — 직원이 목록에서 보고 직접 고를 수 있습니다.
  * - ★ **'후보' 는 대부분 지역만 맞은 것입니다** (2026-11-25 실측: 고객사 후보 966건 중
  *   지역만 486 · 사업자 유형만 161, 분야가 맞은 것은 24). 그대로 다 넣으면 화장품 회사에
  *   'AI 숏폼 워크숍' · '수산자원보호 직불제' 가 갑니다. 그래서 **분야·업종·필수 인증이 맞고(`strong`)
@@ -234,7 +236,8 @@ export function buildCustomerDeliveries(input: {
         strong: reasons.some(reason => STRONG.test(reason)),
         region_confirmed: reasons.some(localRegion),
         nationwide: reasons.includes(NATIONWIDE) && !reasons.some(localRegion),
-        ready: matches.some(match => {
+        // 지원사업이 아닐 수 있는 제목은 미리 고르지 않는다 (규칙 ④). 목록에는 남는다.
+        ready: !isNonGrantNotice(program.title) && matches.some(match => {
           const own = (match.reasons ?? []).map(plainReason).filter((r): r is string => Boolean(r));
           return own.some(reason => STRONG.test(reason)) && own.some(localRegion);
         }),
