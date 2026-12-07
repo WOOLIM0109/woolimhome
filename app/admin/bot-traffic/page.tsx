@@ -12,6 +12,7 @@ import {
   Search,
 } from "lucide-react";
 import AdminPortal from "@/components/admin/AdminPortal";
+import { CITATION_BOT_NAMES } from "@/lib/citation-bots";
 
 type RangeMode = "day" | "week" | "month" | "all";
 interface KeyCount { key: string; count: number }
@@ -309,7 +310,16 @@ export default function BotTrafficPage() {
             <p>
               <strong className="text-[var(--fg)]">세는 것</strong> — 사용자가 물었을 때 그 답을 만들려고
               <strong className="text-[var(--fg)]"> 그 자리에서</strong> 우리 페이지를 가져간 봇입니다.
-              {" "}<code>OAI-SearchBot</code>·<code>ChatGPT-User</code>·<code>Claude-User</code>·<code>PerplexityBot</code>·<code>Perplexity-User</code>.
+              {/* 목록을 여기 적지 말 것 — 집계 기준(`lib/citation-bots.ts`)에서 그대로 뽑습니다.
+                  손으로 적어 두면 봇을 더했을 때 화면 설명만 옛 목록으로 남습니다. */}
+              {" "}
+              {CITATION_BOT_NAMES.map((name, i) => (
+                <span key={name}>
+                  {i > 0 ? "·" : ""}
+                  <code>{name}</code>
+                </span>
+              ))}
+              .
             </p>
             <p>
               <strong className="text-[var(--fg)]">빼는 것</strong> — 학습용으로 긁어 모으는 크롤러

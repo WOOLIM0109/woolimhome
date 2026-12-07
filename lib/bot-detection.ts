@@ -62,6 +62,12 @@ export const BOT_PATTERNS: BotPattern[] = [
    */
   // ExaSearchBot 117건 / ExaUser 26건, 마지막 2026-11-23. crawler.exa.ai — Exa 는 AI 검색 서비스.
   { pattern: /ExaSearchBot/i, name: "ExaSearchBot", category: "ai", operator: "Exa" },
+  // ⚠️ ExaUser-Images 가 ExaUser 보다 **먼저** 와야 합니다. `detectBot` 은 먼저 맞는 것을
+  //    쓰는데, /ExaUser/i 는 "ExaUser-Images" 도 잡습니다. 순서를 바꾸면 이미지 가져간 것이
+  //    ExaUser 로 접혀 **인용 수가 조용히 부풉니다**(ExaUser 는 인용 봇, 이것은 아님).
+  //    Exa 공식 문서(exauser.crawler.exa.ai, 2026-11-02): "Images are fetched as ExaUser-Images."
+  //    2026-12-07 로닛 로그 전수에 아직 0건이지만, 오면 섞이므로 미리 갈라 둡니다.
+  { pattern: /ExaUser-Images/i, name: "ExaUser-Images", category: "ai", operator: "Exa" },
   { pattern: /ExaUser/i, name: "ExaUser", category: "ai", operator: "Exa" },
   // 5건, 마지막 2026-10-26. reflection.ai/bot. 로닛도 같은 봇을 Reflection AI 로 분류했습니다.
   { pattern: /Reflectionbot/i, name: "Reflectionbot", category: "ai", operator: "Reflection AI" },
