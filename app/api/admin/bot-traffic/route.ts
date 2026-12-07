@@ -135,6 +135,18 @@ export async function GET(request: NextRequest) {
   const byDowHour = new Map<string, number>();
   const unidentified = new Map<string, { agent: string; botName: string; count: number; ips: Set<string>; lastSeen: string }>();
   const byCitationBot = new Map<string, number>();
+  /**
+   * 이미지를 가져간 기록은 **따로** 셉니다.
+   *
+   * 2026-12-07 부터 봇의 이미지 인출도 기록하기 시작했습니다. 이것을 기존
+   * 집계에 그냥 섞으면 숫자의 뜻이 망가집니다 — 그림 한 장을 받아 간 것이
+   * 「AI 가 우리 글을 읽었다」(`aiHits`)·「답에 쓰려고 가져갔다」
+   * (`citationHits`)·「이 페이지가 읽혔다」(`byPath`)로 올라가기 때문입니다.
+   * 그래서 이미지 기록은 아래 세 그릇에만 담고, 위의 집계에서는 건너뜁니다.
+   */
+  const byAssetPath = new Map<string, number>();
+  const byAssetBot = new Map<string, number>();
+  let assetHits = 0;
   let aiHits = 0;
   let searchHits = 0;
   /**
@@ -146,6 +158,14 @@ export async function GET(request: NextRequest) {
   const kept: LogRow[] = [];
   for (const log of logs) {
     if (excluded.size && excluded.has(log.bot_category || "unknown")) continue;
+    // 이미지는 여기서 갈라 나갑니다. 아래 한 줄도 타지 않으므로 기존 숫자는
+    // 이 기능을 켜기 전과 **똑같이** 나옵니다.
+    if (attributeBotPath(log.requested_path).pageKind === "asset") {
+      assetHits += 1;
+      increment(byAssetPath, log.requested_path);
+      increment(byAssetBot, log.bot_name);
+      continue;
+    }
     kept.push(log);
     increment(byCategory, log.bot_category ? BOT_CATEGORY_LABEL[log.bot_category] : null);
     increment(byBot, log.bot_name);
@@ -188,9 +208,16 @@ export async function GET(request: NextRequest) {
 
   return Response.json({
     window: { from, to },
-    // 분류를 빼고 볼 때는 남은 건수를 total 로 내려 화면 숫자가 서로 어긋나지
-    // 않게 합니다. 전체 건수는 totalAll 로 함께 보냅니다.
-    total: excluded.size ? kept.length : total,
+    /**
+     * `total` 은 **글 방문 건수**입니다 — 분류를 빼고 보는 중이면 그만큼 뺀 수,
+     * 그리고 2026-12-07 부터는 **이미지 인출을 뺀** 수입니다. 그래야 옆에
+     * 놓인 경로·페이지·봇 표의 합과 어긋나지 않습니다.
+     *
+     * 세어 둔 줄 수(`kept.length`)를 그대로 내립니다. 표에 들어간 줄만 세므로
+     * 정의상 어긋날 수 없습니다. 기록을 다 읽지 못했을 때는 `truncated` 가
+     * 참이 되고, 그때 `totalAll`(이미지까지 포함한 전체)과 벌어집니다.
+     */
+    total: kept.length,
     totalAll: total,
     excluded: [...excluded],
     sampled: kept.length,
@@ -198,6 +225,13 @@ export async function GET(request: NextRequest) {
     aiHits,
     searchHits,
     citationHits,
+    /**
+     * 이미지 인출. 위의 `aiHits`·`citationHits`·`total` 에는 **들어 있지
+     * 않습니다.** 글을 읽은 건수와 그림을 받아 간 건수는 다른 것입니다.
+     */
+    assetHits,
+    byAssetPath: rowsFrom(byAssetPath, 25),
+    byAssetBot: rowsFrom(byAssetBot, 12),
     byCitationBot: rowsFrom(byCitationBot, 10),
     uniqueBots: byBot.size,
     byCategory: rowsFrom(byCategory),
