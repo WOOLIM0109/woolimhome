@@ -77,15 +77,23 @@ begin
     -- 않은 공고가 여러 고객사의 요건이 확정된 공고를 8칸에서 밀어낸다.
     -- '조건부 후보:' 머리말은 matchVerdictLabel() 과 같은 규칙이다.
     group by x.program_id
-    order by count(*) filter(where x.verdict='candidate' and not exists(
+    -- ★ 규칙 ⑥ (2026-12-08). 점수로 가리던 자리다. 점수는 이제 늘 0 이라
+    --   가름이 되지 않고, 그대로 두면 8칸이 사실상 **공고 id 순 추첨**이 되어
+    --   공고가 살아 있는 동안 날마다 같은 8건이 칸을 차지한다.
+    --   대신 **원문에서 확인된 근거가 몇 줄인가**로 가린다. '확인된 ' 으로
+    --   시작하는 줄은 matching.ts 의 isConfirmed() 와 같은 규칙이다.
+    --
+    -- ★★ 2026-12-08 2차 검수 1번. 이 두 줄의 **순서가 뒤바뀌어 있었다.**
+    --   '조건부 아닌 후보 수' 를 먼저 보면, 규칙 ③ 이 근거 한 줄을 주어
+    --   unknowns 가 사라진 **빈 공고**가 1점을 얻고, 요건이 잘 추출된 공고는
+    --   '분야 일치 여부는 정독 확인 필요' 가 붙어 거의 늘 '조건부 후보' 라 0점이
+    --   된다. 실제로 돌려 보니 **근거 1줄짜리가 근거 4줄짜리를 8칸에서 밀어냈다.**
+    --   20261102120000 이 고치려던 바로 그 증상이 다른 길로 돌아온 것이다.
+    --   그래서 **확인된 근거 줄 수를 먼저** 본다.
+    order by max(c.confirmed) desc,
+      count(*) filter(where x.verdict='candidate' and not exists(
         select 1 from pg_catalog.jsonb_array_elements_text(x.reasons) as r(reason)
         where r.reason like '조건부 후보:%')) desc,
-      -- ★ 규칙 ⑥ (2026-12-08). 점수로 가리던 자리다. 점수는 이제 늘 0 이라
-      --   가름이 되지 않고, 그대로 두면 8칸이 사실상 **공고 id 순 추첨**이 되어
-      --   공고가 살아 있는 동안 날마다 같은 8건이 칸을 차지한다.
-      --   대신 **원문에서 확인된 근거가 몇 줄인가**로 가린다. '확인된 ' 으로
-      --   시작하는 줄은 matching.ts 의 isConfirmed() 와 같은 규칙이다.
-      max(c.confirmed) desc,
       x.program_id
     limit 8
   ) chosen;

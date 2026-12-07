@@ -1,6 +1,6 @@
 import type { Requirements } from "./requirements";
 import type { MatchProfile } from "./profiles";
-import { isNationwideSource, mentionsBroadRegion } from "./daily-scope.ts";
+import { isNationwideSource, mentionsBroadRegion, regionsNameAPlace } from "./daily-scope.ts";
 
 export type ProgramMatch = {
   targetKind: MatchProfile["targetKind"];
@@ -22,6 +22,12 @@ export type MatchOptions = {
   sourceCategory?: string | null;
   /** 공고 제목. 규칙 ③ 의 안전장치에만 쓴다 (제목이 지역을 말하면 '전국' 으로 보지 않는다) */
   programTitle?: string | null;
+  /**
+   * 공고 줄 자신의 지역 칸(`openchat_programs.regions`). 요건 추출과 **다른
+   * 자리**라 따로 받는다 — 2차 검수 2번. 여기에 지역 이름이 하나라도 있으면
+   * 규칙 ③ 을 쓰지 않는다.
+   */
+  programRegions?: readonly (string | null)[] | null;
 };
 export type RankedProgramMatch = ProgramMatch & { programId: string };
 // 6: 1단계 규칙 ①~⑥ (2026-12-08). 인증으로 탈락시키지 않고, 빈 인증 목록을
@@ -385,7 +391,8 @@ export function matchProgram(requirements: Requirements, profiles: MatchProfile[
     else for (const field of [...missing]) if (/certificat|인증/i.test(field)) missing.delete(field);
     if (missing.size) unknowns.push(`프로필 확인 필요(정보 부족): ${[...missing].sort().join(", ")}`);
     if (!regions && isNationwideSource(options.sourceCategory)
-      && !mentionsBroadRegion(options.programTitle)) {
+      && !mentionsBroadRegion(options.programTitle)
+      && !regionsNameAPlace(options.programRegions)) {
       // ★ 규칙 ③ (2026-12-08). 전국 단위 기관 공고에 지역 제한 문장이 없으면
       //   **없는 것이 정상**이다. 까닭은 `daily-scope.ts` 에 적어 두었다.
       //

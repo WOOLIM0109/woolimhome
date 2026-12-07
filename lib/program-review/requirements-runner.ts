@@ -38,6 +38,11 @@ async function attemptedBefore(admin: Admin, programId: string, inputHash: strin
 function title(row: { title?: unknown }): string | null {
   return typeof row.title === "string" ? row.title : null;
 }
+function programRegions(row: { regions?: unknown }): string[] | null {
+  return Array.isArray(row.regions)
+    ? row.regions.filter((value): value is string => typeof value === "string")
+    : null;
+}
 function sourceCategory(row: { source?: unknown }): string | null {
   const source = Array.isArray(row.source) ? row.source[0] : row.source;
   const value = source && typeof source === "object" ? (source as { category?: unknown }).category : null;
@@ -292,7 +297,7 @@ export async function runRequirementsTask(options: Options = {}) {
           .select("program_id").maybeSingle();
         if (keepError) throw new Error("요건 원문 상태 갱신 실패");
         if (!kept) return false;            // 그 사이에 수집기가 새 요건을 보냈다. 다음 실행에서 판정한다.
-        const current = await admin.from("openchat_programs").select("status,deadline_at,title,source:openchat_sources(category)")
+        const current = await admin.from("openchat_programs").select("status,deadline_at,title,regions,source:openchat_sources(category)")
           .eq("id", program.id).maybeSingle();
         if (current.error || !current.data) throw new Error("매칭 전 공고 상태 확인 실패");
         if ((!includeExcluded && current.data.status === "excluded")
@@ -301,7 +306,8 @@ export async function runRequirementsTask(options: Options = {}) {
         const matches = withCautions(
           matchProgram(existing.requirements as Requirements, profiles,
             { now: new Date(clock()), programDeadlineAt: current.data.deadline_at,
-              sourceCategory: sourceCategory(current.data), programTitle: title(current.data) }),
+              sourceCategory: sourceCategory(current.data), programTitle: title(current.data),
+        programRegions: programRegions(current.data) }),
           existing.source_complete !== false, existing.input_truncated === true);
         const { error: matchError } = await admin.rpc("save_openchat_program_matches", {
           p_program_id: program.id, p_review_date: date, p_input_hash: existing.input_hash, p_matches: matches,
@@ -589,7 +595,7 @@ export async function runRequirementsTask(options: Options = {}) {
           continue;
         }
       }
-      const current = await admin.from("openchat_programs").select("status,deadline_at,title,source:openchat_sources(category)")
+      const current = await admin.from("openchat_programs").select("status,deadline_at,title,regions,source:openchat_sources(category)")
           .eq("id", program.id).maybeSingle();
       if (current.error || !current.data) throw new Error("매칭 전 공고 상태 확인 실패");
       if ((!includeExcluded && current.data.status === "excluded")
@@ -597,7 +603,8 @@ export async function runRequirementsTask(options: Options = {}) {
       const matches = withCautions(
         matchProgram(requirements, profiles,
         { now: new Date(clock()), programDeadlineAt: current.data.deadline_at,
-          sourceCategory: sourceCategory(current.data), programTitle: title(current.data) }),
+          sourceCategory: sourceCategory(current.data), programTitle: title(current.data),
+        programRegions: programRegions(current.data) }),
         matchComplete, matchTruncated);
       const { error: matchError } = await admin.rpc("save_openchat_program_matches", {
         p_program_id: program.id, p_review_date: date, p_input_hash: matchHash, p_matches: matches,

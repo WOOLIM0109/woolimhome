@@ -68,21 +68,45 @@ export function isPolicyFundProduct(externalId: string | null | undefined) {
  *   직원 신규채용 인건비 지원사업」·「중소기업 연구인력지원사업(채용…)」 같은
  *   것들입니다. 전부 돈이 나옵니다. 그래서 **수집기가 보지 않는 말만** 남겼습니다.
  *
- *   - `확실` — 수요조사·설문·공청회·포상처럼 돈이 나오지 않는 것이 분명한 말.
- *     고객사에게 보내는 길에서 **뺍니다.**
- *   - `아마` — 공모전·경진대회. 상금이나 사업화 자금이 붙기도 합니다. 빼지 않고,
- *     **뒤로 밀고 미리 고르지만 않습니다.** 직원이 목록에서 보고 고를 수 있습니다.
+ *   ★★ **2026-12-08 2차 검수에서 한 번 더 내렸습니다.** 처음에는 수요조사·포상을
+ *   고객사 목록에서 **통째로 뺐는데**, 수집기 DB 로 맞대 보니 이런 것들이 사라졌습니다.
+ *
+ *     - 「딥테크 챌린지 프로젝트(DCP 기술도전형) 제2차 기술**수요조사** 시행계획 공고」
+ *       — 수집기가 본문에서 읽은 금액 **프로젝트당 90억원 내외**
+ *     - 「지역 자율형 권역단위 핵심기업 육성(R&D) 기술 **수요조사** 공고」
+ *       — **품목당 최대 40억원**
+ *     - 「중소기업 장기재직 **포상** 지원 계획 공고」 — **1인당 140,000원**
+ *
+ *   돈이라는 말이 **제목이 아니라 본문**에 있어서 자리싸움으로도 구할 수 없었습니다.
+ *   그래서 **아무것도 빼지 않습니다.** 이 목록에 걸리면 하는 일은 두 가지뿐입니다.
+ *
+ *     1. 매일 정독 목록에서 **뒤로 밉니다** (빼지 않습니다)
+ *     2. 고객사에게 보낼 것으로 **미리 고르지 않습니다** (목록에는 그대로 둡니다)
+ *
+ *   직원이 목록에서 보고 고를 수 있으므로, 90억짜리 수요조사가 묻히지 않습니다.
+ *   반대로 '맞는 지원사업' 이라며 **저절로 나가는 일**도 없습니다.
+ *
+ *   빼기를 그만두었으므로, 수집기와 겹치는 말(설명회·세미나·채용…)을 다시 넣어도
+ *   손해가 없습니다. 오히려 2차 검수 4번 — 「AI 솔루션 세미나」·「엔젤투자 설명회」·
+ *   「창업아카데미」처럼 수집기가 '행사' 로 못 박지 못한 것들이 자동 발송 길을
+ *   통과하던 구멍이 막힙니다. 수집기는 뽑아 둔 지원형태에 행사 아닌 말이 하나라도
+ *   섞이면 곧바로 손을 놓습니다(`kind.py` 의 `looks_like_event`).
  *
  * ★ **자리싸움 규칙**도 수집기에서 가져왔습니다. 주겠다고 못 박은 말이 **뒤에**
  *   오면 지원사업입니다 — 한국말은 뒤에 오는 말이 용건입니다. 「…수요조사를
  *   거쳐 **사업화 지원**」 같은 제목이 여기서 삽니다.
  */
-const NON_GRANT_SURE = [
+const NON_GRANT_WORDS = [
+  // 돈이 나오지 않는 것이 분명한 말
   "수요조사", "수요 조사", "실태조사", "실태 조사", "설문",
   "의견수렴", "의견 수렴", "의견조회", "의견 조회", "공청회",
   "포상", "시상식",
+  // 상금이나 사업화 자금이 붙기도 하는 말
+  "공모전", "경진대회", "경진 대회", "경연대회", "경연 대회",
+  // 수집기가 '행사' 로 못 박지 못하고 흘려보내는 말 (2차 검수 4번)
+  "설명회", "세미나", "워크숍", "워크샵", "아카데미", "간담회", "포럼",
+  "박람회", "교육생", "수강생", "참관", "네트워킹", "채용",
 ];
-const NON_GRANT_MAYBE = ["공모전", "경진대회", "경진 대회", "경연대회", "경연 대회"];
 /** 주겠다고 못 박은 말. 위의 말보다 **뒤에** 오면 지원사업이다. */
 const GRANT_WORDS = [
   "지원사업", "지원 사업", "지원금", "보조금", "바우처",
@@ -99,17 +123,12 @@ function nonGrant(title: string | null | undefined, words: readonly string[]) {
   return found >= 0 && found > lastIndexOfAny(title, GRANT_WORDS);
 }
 
-/** 돈이 나오지 않는 것이 **분명한** 공고인가. 고객사 전달에서 빼는 기준이다. */
-export function isSurelyNonGrant(title: string | null | undefined) {
-  return nonGrant(title, NON_GRANT_SURE);
-}
-
 /**
  * 지원사업이 아닐 **가능성이 있는** 공고인가. 뒤로 밀고 미리 고르지 않는 기준이다.
- * 여기 걸려도 목록에서 사라지지는 않는다.
+ * ★ 여기 걸려도 **목록에서 사라지지 않는다.** 그것이 이 규칙의 전부다.
  */
 export function isNonGrantNotice(title: string | null | undefined) {
-  return isSurelyNonGrant(title) || nonGrant(title, NON_GRANT_MAYBE);
+  return nonGrant(title, NON_GRANT_WORDS);
 }
 
 /**
@@ -129,8 +148,58 @@ const BROAD_REGIONS = [
   "경기", "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주",
   "충청", "전라", "경상",
 ];
+
+/**
+ * ★★ 2026-12-08 2차 검수 2번. 광역 이름만 보던 탓에 **시·군·구 이름만 박힌
+ * 공고를 못 봤습니다.** 수집기 DB 실측으로 전국 분류 게시판에서 67건이 나왔고,
+ * 그중에는 이런 것들이 있었습니다.
+ *
+ *   - 「2026년 하반기 **하동군** 단체 관광객 유치 인센티브 지원 연장 공고」 (12-15 까지 살아 있음)
+ *   - 「2026년 **연천군** 중소기업 육성자금 융자 지원사업 공고」
+ *   - 「2026년 **함안군** 지식재산창출 지원사업 모집 공고」
+ *   - 「**용산구** 청년기업 융자지원사업」 · 「**문경시** 1인 창조기업 지원센터 입주기업 모집」
+ *
+ * 이것들이 '전국' 근거를 받으면 부산 고객사 목록에 뜨고, 지역을 모르는 공고보다
+ * **위로** 올라가고, 문구에 「맞는 이유: 전국 대상 공고」라는 **거짓**이 실립니다.
+ *
+ * 토막이 제 홀로 서 있을 때만 지역으로 봅니다 (앞뒤가 공백·괄호·쉼표).
+ * '연구'·'창업도시'·'혁신특구'처럼 시·군·구로 끝나는 보통 말은 뒤에서 걸러 냅니다.
+ * **헷갈리면 지역이라고 봅니다** — 그러면 ③ 을 쓰지 않고 예전처럼 '확인 필요' 로
+ * 둘 뿐이라, 틀린 쪽으로 기울지 않습니다.
+ */
+const PLACE_TOKEN = /(?:^|[\s[(「【·,/])([가-힣]{2,4}(?:시|군|구))(?=[\s)\]」】·,/]|$)/g;
+/** 시·군·구로 끝나지만 지역이 아닌 보통 말. 끝 글자로 가린다. */
+const NOT_A_PLACE = ["특구", "도시", "전시", "공시", "연구", "기구", "지구",
+  "요구", "도구", "가구", "반드시", "시군구", "출시", "제시", "표시", "고시"];
+
+function placeToken(text: string) {
+  for (const match of text.matchAll(PLACE_TOKEN)) {
+    const token = match[1];
+    if (!NOT_A_PLACE.some((word) => token.endsWith(word))) return token;
+  }
+  return null;
+}
+
+/** 이 글에 지역 이름이 박혀 있는가 (광역 또는 홀로 선 시·군·구). */
 export function mentionsBroadRegion(title: string | null | undefined) {
-  return typeof title === "string" && BROAD_REGIONS.some((name) => title.includes(name));
+  if (typeof title !== "string") return false;
+  return BROAD_REGIONS.some((name) => title.includes(name)) || placeToken(title) !== null;
+}
+
+/**
+ * ★★ 2026-12-08 2차 검수 2번의 두 번째 자물쇠. `openchat_programs.regions` 는
+ * 수집기가 공고 줄마다 보내 주는 칸인데(`gonggo/publish` 의 `region_hint`),
+ * 요건 추출(`requirements.regions`)과 **다른 자리**라 ③ 이 보지 않고 있었습니다.
+ *
+ * 다만 이 칸에는 '중소벤처기업부'·'고용노동부'처럼 **부처 이름도 섞여** 들어옵니다
+ * (실측: 전국 분류 살아 있는 공고 445건 중 196건에 값이 있고 절반쯤이 부처 이름).
+ * 그래서 '값이 있으면 지역' 이 아니라 **지역 이름인 것이 하나라도 있으면** 적용을
+ * 멈춥니다. '전국' 이라고만 적혀 있으면 ③ 을 그대로 씁니다.
+ */
+export function regionsNameAPlace(regions: readonly (string | null)[] | null | undefined) {
+  if (!Array.isArray(regions)) return false;
+  return regions.some((value) => typeof value === "string" && value.trim() !== "전국"
+    && mentionsBroadRegion(value));
 }
 
 /** 매일 정독 목록에서 아예 빼는 것. 지금은 정책자금 상품뿐입니다. */
@@ -139,9 +208,12 @@ export function outsideDailyReading(program: { external_id?: string | null }) {
 }
 
 /**
- * 고객사에게 보내는 길에서 **빼는** 것. 정책자금 상품과, 돈이 아닌 것이 분명한 공고.
- * '아마' 묶음은 여기서 빼지 않는다 — 목록에는 두고 미리 고르지만 않는다.
+ * 고객사에게 보내는 길에서 **빼는** 것 — **정책자금 상품뿐**이다.
+ *
+ * ★ 2026-12-08 2차 검수 3번. 제목으로 공고를 빼는 일은 이제 하지 않는다.
+ *   90억짜리 수요조사 공고가 사라지던 자리다. 제목 규칙은 `isNonGrantNotice` 로만
+ *   쓰고, 그것은 **미리 고르지 않기**까지만 한다.
  */
-export function outsideCustomerDelivery(program: { external_id?: string | null; title?: string | null }) {
-  return isPolicyFundProduct(program.external_id) || isSurelyNonGrant(program.title);
+export function outsideCustomerDelivery(program: { external_id?: string | null }) {
+  return isPolicyFundProduct(program.external_id);
 }
