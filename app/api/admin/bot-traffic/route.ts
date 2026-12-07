@@ -3,6 +3,7 @@ import { isAdmin } from "@/lib/auth";
 import { BOT_CATEGORY_LABEL, type BotCategory } from "@/lib/bot-detection";
 import { attributeBotPath } from "@/lib/bot-path-attribution";
 import { isCitationBot } from "@/lib/citation-bots";
+import { authorizeReportAgent, REPORT_RESPONSE_HEADERS } from "@/lib/report-agent-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -84,7 +85,9 @@ function kstDay(value: string) {
 }
 
 export async function GET(request: NextRequest) {
-  if (!await requireAdmin()) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (!authorizeReportAgent(request) && !await requireAdmin()) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const now = new Date();
   const to = parsedIso(request.nextUrl.searchParams.get("to"), now);
@@ -256,5 +259,5 @@ export async function GET(request: NextRequest) {
       ...log,
       page_kind: attributeBotPath(log.requested_path).pageKind,
     })),
-  });
+  }, { headers: REPORT_RESPONSE_HEADERS });
 }

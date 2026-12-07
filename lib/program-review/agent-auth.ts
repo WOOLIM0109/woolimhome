@@ -26,7 +26,7 @@ export class ProgramApiError extends Error {
 
 export function hasCredentialLikeValue(value: string) {
   const known = [process.env.PROGRAM_AGENT_TOKEN, process.env.SUPABASE_SERVICE_ROLE_KEY,
-    process.env.WOOLIMWORKS_AGENT_TOKEN, process.env.GEMINI_API_KEY, process.env.CRON_SECRET];
+    process.env.WOOLIMWORKS_AGENT_TOKEN, process.env.GEMINI_API_KEY, process.env.CRON_SECRET, process.env.GEO_REPORT_TOKEN];
   return known.some(secret => typeof secret === "string" && secret.length >= 16 && value.includes(secret))
     || /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/.test(value)
     || /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/.test(value)
