@@ -120,7 +120,12 @@ export function attributeBotPath(pathname: string): BotPathAttribution {
    */
   if (isAssetPath(pathname)) {
     const parts = pathname.replace(/^\/+|\/+$/g, "").split("/");
-    const folder = parts.length >= 2 ? segment(parts, parts.length - 2) : null;
+    // 되돌리지 못한 `/_next/image` 는 어느 그림인지 알 수 없다. 폴더 이름("_next")을
+    // 슬러그로 적으면 집계에 없는 작업 이름이 생기므로 null 로 둔다.
+    const folder =
+      pathname === IMAGE_OPTIMIZER_PATH || parts.length < 2
+        ? null
+        : segment(parts, parts.length - 2);
     return { pageKind: "asset", entitySlug: folder };
   }
   const parts = pathname.replace(/^\/+|\/+$/g, "").split("/");
