@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ArrowUpRight, Loader2, Send } from "lucide-react";
 import styles from "@/app/contact/contact.module.css";
+import { site } from "@/data/site";
 
 const CATEGORIES = [
   "정부지원사업",
@@ -60,11 +61,15 @@ export default function ContactForm() {
         <p className="prose-muted mt-3 text-base">
           빠른 시간 내에 담당자가 연락드리겠습니다.
           <br />
-          급한 문의는 {""}
-          <a className="font-bold text-[var(--primary)]" href="tel:01095220350">
-            010-9522-0350
-          </a>{" "}
-          으로 연락 주세요.
+          급한 문의는 아래 번호로 연락 주세요.
+          {site.divisionPhones.map(({ label, phone }) => (
+            <span key={label} className="block">
+              {label}{" "}
+              <a className="font-bold text-[var(--primary)]" href={`tel:${phone.replaceAll("-", "")}`}>
+                {phone}
+              </a>
+            </span>
+          ))}
         </p>
       </div>
     );

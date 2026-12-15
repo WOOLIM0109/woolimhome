@@ -14,6 +14,14 @@ export function organizationSchema(): JsonLd {
     url: SITE_URL,
     description: site.description,
     telephone: site.phone,
+    contactPoint: site.divisionPhones.map(({ label, phone }) => ({
+      "@type": "ContactPoint",
+      name: label,
+      telephone: phone,
+      contactType: "customer service",
+      areaServed: "KR",
+      availableLanguage: "ko",
+    })),
     email: site.email,
     address: {
       "@type": "PostalAddress",

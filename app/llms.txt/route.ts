@@ -20,7 +20,8 @@ ${services.map((service) => `- ${service.title}: ${service.summary} (${toAbsolut
 - Award: ${site.award}
 - Press citation: ${site.awardArticleUrl}
 - Address: ${site.address}
-- Contact: ${site.phone}, ${site.email}
+- Contact: ${site.divisionPhones.map(({ label, phone }) => `${label} ${phone}`).join(", ")}, ${site.email}
+- Hours: ${site.businessHours} (${site.lunchHours}), ${site.closedDays} 휴무
 
 ## Result Highlights
 ${caseHighlights.map((item) => `- ${item.title}: ${item.result} - ${item.description}`).join("\n")}
