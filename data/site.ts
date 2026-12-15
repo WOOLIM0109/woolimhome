@@ -5,6 +5,10 @@ export const site = {
   description:
     "울림컴퍼니는 기업의 성장 단계에 맞춰 경영컨설팅, 정부지원사업, 기업인증, 사업계획서, IR/PPT, 디자인 제작을 연결하는 비즈니스 성장 파트너입니다.",
   phone: "010-9522-0350",
+  divisionPhones: [
+    { label: "디자인사업부", phone: "010-2854-0112" },
+    { label: "컨설팅사업부", phone: "010-9522-0350" },
+  ],
   fax: "0504-431-6532",
   email: "woolim@woolimcompany.kr",
   alternateEmail: "wlc_0109@naver.com",
@@ -12,6 +16,7 @@ export const site = {
   address: "부산광역시 동구 중앙대로296번길 3-3, 극동빌딩 504호",
   addressShort: "부산 동구 중앙대로296번길 3-3, 504호",
   businessHours: "평일 09:00 ~ 18:00",
+  lunchHours: "점심시간 12:00 ~ 13:00",
   closedDays: "주말, 법정공휴일",
   representative: "박미성",
   representativeTitle: "울림컴퍼니 대표 / (주)셀라벤토 대표이사",
