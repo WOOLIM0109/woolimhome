@@ -1,5 +1,6 @@
 import type { Requirements } from "./requirements";
 import type { MatchProfile } from "./profiles";
+import { isNationwideSource, mentionsBroadRegion, regionsNameAPlace } from "./daily-scope.ts";
 
 export type ProgramMatch = {
   targetKind: MatchProfile["targetKind"];
@@ -9,9 +10,29 @@ export type ProgramMatch = {
   reasons: string[];
   score: number;
 };
-export type MatchOptions = { now: Date | string | number; programDeadlineAt?: string | null };
+export type MatchOptions = {
+  now: Date | string | number;
+  programDeadlineAt?: string | null;
+  /**
+   * 공고를 낸 게시판의 분류 (`openchat_sources.category`).
+   *
+   * 지역 제한 문장을 못 찾았을 때 **전국 단위 기관이면 전국으로 본다** (규칙 ③).
+   * 주지 않으면 예전처럼 '확인 필요' 로 남는다 — 모르면 사람을 부르는 쪽이다.
+   */
+  sourceCategory?: string | null;
+  /** 공고 제목. 규칙 ③ 의 안전장치에만 쓴다 (제목이 지역을 말하면 '전국' 으로 보지 않는다) */
+  programTitle?: string | null;
+  /**
+   * 공고 줄 자신의 지역 칸(`openchat_programs.regions`). 요건 추출과 **다른
+   * 자리**라 따로 받는다 — 2차 검수 2번. 여기에 지역 이름이 하나라도 있으면
+   * 규칙 ③ 을 쓰지 않는다.
+   */
+  programRegions?: readonly (string | null)[] | null;
+};
 export type RankedProgramMatch = ProgramMatch & { programId: string };
-export const MATCHING_RULE_VERSION = 5;
+// 6: 1단계 규칙 ①~⑥ (2026-12-08). 인증으로 탈락시키지 않고, 빈 인증 목록을
+//    '모름' 으로 보고, 전국 단위 기관 공고의 빈 지역을 전국으로 보고, 점수를 접었다.
+export const MATCHING_RULE_VERSION = 6;
 
 /** Database verdicts stay stable; partial positive matches are explicitly conditional. */
 export function matchVerdictLabel(match: Pick<ProgramMatch, "verdict" | "reasons">) {
@@ -125,8 +146,26 @@ function certification(value: string) {
   };
   return names[text] || text;
 }
+/**
+ * 이 회사가 **어떤 인증을 가졌는지 우리가 다 아는가.**
+ *
+ * ★ 규칙 ② (2026-12-08). 빈 목록 `[]` 은 '하나도 없음' 이 아니라 **'모름'** 이다.
+ *   예전에는 `certifications !== null` 만 보아서, 아무도 물어본 적 없는 빈칸이
+ *   "확인해 봤더니 하나도 없다" 로 읽힐 수 있었다.
+ *
+ *   ※ 2026-12-07 에 (주)이엘그룹·주식회사 선랑제이디씨가 인증을 이유로
+ *     '제외' 까지 간 것을 **이 규칙만으로 설명하지는 못한다.** 프로필 만드는
+ *     쪽이 `certifications_complete` 를 늘 참/거짓으로 채우므로, 거짓이면
+ *     예전 코드도 '확인 필요' 로 두었다. 그 제외를 실제로 막는 것은 규칙 ①
+ *     (인증으로는 떨어뜨리지 않는다) 이다. 이 규칙은 그 뒤를 받친다.
+ *
+ *   '정말 하나도 없다' 를 말하려면 `certificationsComplete: true` 를 함께
+ *   적어야 한다. 빈칸과 '없음' 은 다른 말이다.
+ */
 function certificationsComplete(profile: MatchProfile) {
-  return profile.certifications !== null && profile.certificationsComplete !== false
+  if (profile.certifications === null) return false;
+  if (!profile.certifications.length && profile.certificationsComplete !== true) return false;
+  return profile.certificationsComplete !== false
     && !profile.missingFields.some((field) => /certificat|인증/i.test(field));
 }
 function industry(value: string) {
@@ -144,44 +183,25 @@ function anniversary(founded: number, years: number) {
   return Date.UTC(year, month, Math.min(date.getUTCDate(), lastDay));
 }
 
-/** Score only a clearly labelled grant; loans, budgets and self-pay figures are not interchangeable. */
-function supportScore(requirements: Requirements) {
-  if (!requirements.support_amount_text || !hasEvidence(requirements, "support_amount_text")) return 0;
-  const evidence = requirements.evidence!.support_amount_text;
-  const text = `${requirements.support_amount_text} ${evidence}`;
-  if (!/지원금|보조금|사업화\s*자금|지원\s*한도|기업당\s*지원|업체당\s*지원|과제당\s*지원/.test(text)
-    || /대출|융자|보증|총\s*사업비|총\s*예산|전체\s*예산|자부담|매출액/.test(text)) return 0;
-  const amounts = [...requirements.support_amount_text.replace(/[,\s]/g, "")
-    .matchAll(/((?:\d+(?:\.\d+)?(?:조|억|천만|백만|십만|만|천|백)?)+)원/g)].map((match) => {
-    const multipliers: Record<string, number> = { 조: 1e12, 억: 1e8, 천만: 1e7, 백만: 1e6, 십만: 1e5, 만: 1e4, 천: 1e3, 백: 1e2 };
-    return [...match[1].matchAll(/(\d+(?:\.\d+)?)(조|억|천만|백만|십만|만|천|백)?/g)]
-      .reduce((sum, token) => sum + Number(token[1]) * (multipliers[token[2]] || 1), 0);
-  }).filter((value) => Number.isFinite(value) && value > 0);
-  // Multiple amounts may refer to different tracks; leave their interpretation to the reader.
-  if (amounts.length !== 1) return 0;
-  const amount = amounts[0];
-  return amount >= 1e8 ? 30 : amount >= 5e7 ? 20 : amount >= 1e7 ? 10 : 5;
-}
-
-/** Each requirement the document actually confirms for this target. */
-const REQUIREMENT_MATCH_POINTS = 10;
-
 /**
- * 검토 우선순위 점수.
+ * 공고가 **원문에 적어 둔 가점**을 찾아 적는다.
  *
- * **공고 요건이 이 고객사에 맞는지**만 센다. 마감이 며칠 남았는지와 전에
- * 지원사업을 해봤는지는 공고와 고객사가 맞는지와 아무 상관이 없으므로 세지
- * 않는다 — 그 둘만으로 10점이 되던 탓에, 요건이 확인된 공고가 요건이 하나도
- * 확인되지 않은 공고에 밀려 하루 정독 8칸에서 빠졌다.
+ * ★ 규칙 ⑥ (2026-12-08). **우리가 만들어 내던 점수는 접었다.** 점수가
+ *   적합도처럼 보였지만 실제로는 **'확인된 칸이 몇 개인가'** 를 세고 있었다.
+ *   그래서 커피 가공 회사(카페알트로)의 1순위가 「2027년 마이데이터 중계
+ *   인프라 운영 지원사업」이 되었다 — 맞은 것은 '소상공인이다' 하나뿐인데
+ *   40점으로 가장 높았다 (실측 2026-12-07).
+ *
+ *   `score` 는 늘 0 이다. 칸은 남겨 둔다 (표의 칸과 옛 판정 기록이 쓴다).
+ *   목록 차례는 **확정 후보 수**로 매긴다 (`rankDailyCandidates`).
+ *
+ *   다만 **공고가 원문에 적어 둔 가점**(`bonus_points`)은 그대로 찾는다.
+ *   그것은 우리가 지어낸 숫자가 아니라 원문의 배점이고, 카드에 '가점 3개 중
+ *   2개 해당' 으로 보여 줄 값이다 (기획서 v2 §4).
  */
-function scoring(requirements: Requirements, profile: MatchProfile, positives: string[]) {
+function scoring(requirements: Requirements, profile: MatchProfile) {
   const reasons: string[] = [];
-  let score = supportScore(requirements);
-  if (score) reasons.push(`명시된 지원금 규모 +${score}`);
-  if (positives.length) {
-    const points = positives.length * REQUIREMENT_MATCH_POINTS;
-    score += points; reasons.push(`확인된 요건 일치 ${positives.length}건 +${points}`);
-  }
+  const score = 0;
   // A verified held certificate is usable even when the rest of the inventory
   // is incomplete. An unknown absence can never establish a rejection.
   const held = new Set((profile.certifications || []).map(certification));
@@ -192,7 +212,8 @@ function scoring(requirements: Requirements, profile: MatchProfile, positives: s
       && held.has(certification(bonus.item)) && !awarded.has(certification(bonus.item))) {
       const points = Math.min(10, bonus.points);
       awarded.add(certification(bonus.item));
-      score += points; reasons.push(`현재 인증과 일치하는 가점: ${bonus.item} +${points}`);
+      // 원문이 적어 둔 배점이다. 우리 점수에는 더하지 않는다 (규칙 ⑥).
+      reasons.push(`현재 인증과 일치하는 가점: ${bonus.item} +${points}`);
     }
   }
   return { score, reasons };
@@ -284,8 +305,9 @@ export function foldSameOwnerEntities(
     if (indexes.length < 2) continue;
     const best = [...indexes].sort((left, right) => {
       const a = matches[left], b = matches[right];
+      // ★ 규칙 ⑥ — 점수로 가리던 자리다. 점수는 이제 늘 0 이라 가름이 되지 않는다.
       return quality(a) - quality(b)
-        || (Number.isFinite(b.score) ? b.score : 0) - (Number.isFinite(a.score) ? a.score : 0)
+        || b.reasons.filter(isConfirmed).length - a.reasons.filter(isConfirmed).length
         || (a.targetName < b.targetName ? -1 : a.targetName > b.targetName ? 1 : 0);
     })[0];
     const keep = matches[best];
@@ -316,6 +338,9 @@ export function matchProgram(requirements: Requirements, profiles: MatchProfile[
   const included = list(requirements, "industries_included");
   const excluded = list(requirements, "industries_excluded");
   const certifications = list(requirements, "required_certifications");
+  // 이 공고가 인증을 묻는가 — 자격으로든 가점으로든.
+  const certificationsAsked = Boolean(requirements.required_certifications?.length
+    || requirements.bonus_points?.length);
   const geographic = regions?.map(region);
   const regionEvidence = regions?.map((_, index) => requirements.evidence![`regions.${index}`]).join(" ") || "";
   const simpleRegion = geographic?.every((entry) => entry?.broadOnly)
@@ -354,9 +379,30 @@ export function matchProgram(requirements: Requirements, profiles: MatchProfile[
     if (profile.industries === null) missing.add("industries");
     if (profile.employees === null) missing.add("employees");
     if (profile.revenueKrw === null) missing.add("revenueKrw");
-    if (!certificationsComplete(profile)) missing.add("certifications");
+    // 인증 칸이 비어 있는 것은 **이 공고가 인증을 물을 때만** 흠이다. 묻지 않는
+    // 공고에까지 '정보 부족' 을 붙이면 모든 카드가 '조건부 후보' 가 되어, 정말
+    // 확인할 것이 있는 카드가 묻힌다 (2026-12-07: 후보의 97%가 이미 조건부였다).
+    //
+    // ★ 더하는 것만으로는 모자라고 **빼야 한다.** 프로필 만드는 쪽이
+    //   (`profiles.ts`) 인증 목록이 완전하지 않으면 `missingFields` 에 늘
+    //   'certifications' 를 담아 보내므로, 위의 `new Set(profile.missingFields)`
+    //   에 이미 들어와 있다.
+    if (certificationsAsked) { if (!certificationsComplete(profile)) missing.add("certifications"); }
+    else for (const field of [...missing]) if (/certificat|인증/i.test(field)) missing.delete(field);
     if (missing.size) unknowns.push(`프로필 확인 필요(정보 부족): ${[...missing].sort().join(", ")}`);
-    if (!regions) unknowns.push("공고 지역 요건의 확정 근거 정보 부족");
+    if (!regions && isNationwideSource(options.sourceCategory)
+      && !mentionsBroadRegion(options.programTitle)
+      && !regionsNameAPlace(options.programRegions)) {
+      // ★ 규칙 ③ (2026-12-08). 전국 단위 기관 공고에 지역 제한 문장이 없으면
+      //   **없는 것이 정상**이다. 까닭은 `daily-scope.ts` 에 적어 두었다.
+      //
+      // ★ 문장은 아래 '전국 대상' 가지와 **글자까지 같아야 한다.** 전달 쪽이
+      //   글자로 가린다 — `customer-delivery.ts` 의 `NATIONWIDE` 와 다르면
+      //   '고객사 지역이 직접 맞았다' 로 읽혀 **자동으로 미리 골라지고 그대로
+      //   나간다.** 부산 회사에 경기 공고가 가는 것을 막으려고 둔 잠금이다.
+      positives.push("확인된 지역 일치: 전국 대상");
+    }
+    else if (!regions) unknowns.push("공고 지역 요건의 확정 근거 정보 부족");
     else if (simpleRegion && allowedRegions.has("전국")) positives.push("확인된 지역 일치: 전국 대상");
     else if (!simpleRegion || !region(profile.region)) unknowns.push("지역 세부 요건 또는 대상 지역 정보 부족");
     else if (!allowedRegions.has("전국") && !allowedRegions.has(region(profile.region)!.name) && !allRegionsMismatch) {
@@ -424,7 +470,19 @@ export function matchProgram(requirements: Requirements, profiles: MatchProfile[
         const missingCertifications = certifications.filter((item) => !held.has(certification(item)));
         if (!missingCertifications.length) positives.push(`확인된 필수 인증 일치: ${certifications.join(", ")}`);
         else if (!certificationsComplete(profile)) unknowns.push("필수 인증 비교 정보 부족: 현재 인증 보유 현황 확인 필요");
-        else mismatches.push(`필수 인증 미보유가 확인됨: ${missingCertifications.join(", ")}`);
+        // ★ 규칙 ① (2026-12-08). **인증으로는 자동 탈락시키지 않는다.**
+        //
+        //   공고가 '필수 인증' 이라고 적어 둔 것의 대부분이 인증이 아니라
+        //   **제출서류**였다 (실측 2026-12-07: 33개 공고가 요구한 34건 중 27건이
+        //   중소기업확인서·소상공인확인서). 하루면 발급받는 서류이지 미리 갖고
+        //   있어야 하는 자격이 아니다. 근거 문장도 '제출서류 | 상품기술서,
+        //   유효한 중소기업확인서' 처럼 **서류 목록**이었고, 신청서 서식의 빈칸
+        //   ('□소상공인 □소기업 … 중소기업확인서 번호')이 걸린 것도 있었다.
+        //   그렇게 231짝이 틀리게 떨어졌다.
+        //
+        //   어느 글자가 서류이고 어느 글자가 자격인지는 원문을 읽어야 안다.
+        //   그래서 **사람에게 넘긴다** (기획서 v2 §5 의 등급 C).
+        else unknowns.push(`필수 인증 보유 여부는 정독 확인 필요 (원문이 요구한 것: ${missingCertifications.join(", ")})`);
       }
     }
     // ★ 분야 축 — 이 공고가 무슨 사업인가를 우리 아이템과 댄다.
@@ -468,7 +526,7 @@ export function matchProgram(requirements: Requirements, profiles: MatchProfile[
       }
       else if (limit !== null && limit !== undefined) positives.push(`확인된 ${label} 상한 요건 일치`);
     }
-    const scored = scoring(requirements, profile, positives);
+    const scored = scoring(requirements, profile);
     const conditional = unknowns.length > 0 && positives.length > 0 && Number.isFinite(now);
     const verdict = mismatches.length ? "mismatch" : unknowns.length && !conditional ? "unknown" : "candidate";
     return {
@@ -489,16 +547,22 @@ export function matchProgram(requirements: Requirements, profiles: MatchProfile[
  */
 export function rankDailyCandidates(matches: RankedProgramMatch[], limit = 8): string[] {
   const maximum = Number.isFinite(limit) ? Math.max(0, Math.min(8, Math.floor(limit))) : 8;
-  const ranks = new Map<string, { confirmed: number; score: number }>();
+  const ranks = new Map<string, { confirmed: number; evidence: number }>();
   for (const match of matches) {
     if (match.verdict === "mismatch" || !match.programId.trim()) continue;
-    const score = Number.isFinite(match.score) ? Math.max(0, match.score) : 0;
-    const rank = ranks.get(match.programId) ?? { confirmed: 0, score: 0 };
+    const rank = ranks.get(match.programId) ?? { confirmed: 0, evidence: 0 };
     if (matchVerdictLabel(match) === "후보") rank.confirmed += 1;
-    rank.score = Math.max(rank.score, score);
+    // ★ 규칙 ⑥ (2026-12-08). 점수 대신 **원문에서 확인된 근거가 몇 개인가**로
+    //   가린다. 점수는 늘 0 이라 차례를 매기지 못한다.
+    rank.evidence = Math.max(rank.evidence, match.reasons.filter(isConfirmed).length);
     ranks.set(match.programId, rank);
   }
   return [...ranks].sort(([a, left], [b, right]) => right.confirmed - left.confirmed
-    || right.score - left.score || (a < b ? -1 : a > b ? 1 : 0))
+    || right.evidence - left.evidence || (a < b ? -1 : a > b ? 1 : 0))
     .slice(0, maximum).map(([programId]) => programId);
+}
+
+/** 원문에서 **확인된** 근거 한 줄인가. 모름·확인 필요·조건부는 세지 않는다. */
+export function isConfirmed(reason: string) {
+  return reason.startsWith("확인된 ");
 }

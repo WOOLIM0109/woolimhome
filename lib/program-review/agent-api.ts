@@ -2,14 +2,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { ProgramApiError } from "./agent-auth.ts";
 import { entityTargetName } from "./customer-profiles.ts";
 import { boundedText, profileKey, readApprovedSelfProfiles, strictKeys, stringList, validateProfilePatch } from "./profiles-store.ts";
-import { MATCHING_RULE_VERSION, matchVerdictLabel } from "./matching.ts";
+import { isNonGrantNotice, outsideDailyReading } from "./daily-scope.ts";
+import { MATCHING_RULE_VERSION, isConfirmed, matchVerdictLabel } from "./matching.ts";
 
 type Row = Record<string, unknown>;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const PROGRAM_KEYS = "id,title,source_id,source_url,applicant_summary,support_summary,application_method,application_period_text,starts_at,deadline_at,regions,categories,status,created_at,updated_at".split(",");
 // `raw_payload` 는 **읽기만** 합니다. 그대로 내보내지 않고 아래에서 표시 하나만 뽑습니다
 // (수집기가 담아 둔 원자료가 통째로 밖으로 나가면 안 됩니다).
-const PROGRAM_COLUMNS: string = `${PROGRAM_KEYS.join(",")},raw_payload,source:openchat_sources(name,source_key,category)`;
+const PROGRAM_COLUMNS: string = `${PROGRAM_KEYS.join(",")},external_id,raw_payload,source:openchat_sources(name,source_key,category)`;
 const MATCH_COLUMNS = "program_id,target_kind,target_id,target_name,verdict,reasons,score,review_date,selected_for_reading";
 const REQUIREMENT_COLUMNS = "status,requirements,source_complete,input_truncated,extracted_at,normalization_version,source_checked_at,updated_at,matched_normalization_version,matched_review_date,matched_source_checked_at,matched_profile_revision,matched_rule_version";
 const ATTACHMENT_COLUMNS = "id,file_name,file_ext,text_status,text_chars,extracted_at";
@@ -138,16 +139,22 @@ export class ProgramAgentService {
       .gte("created_at", this.since).neq("status", "excluded").or(`deadline_at.is.null,deadline_at.gte.${this.now.toISOString()}`)
       .overrideTypes<Row[], { merge: false }>()) ?? [];
     const matches = await this.matches(programs.map(row => String(row.id))), revision = await this.contextRevision();
+    // ★ 규칙 ⑤ (2026-12-08). 정책자금 상품은 **상시 상품**이라 '오늘 올라온 것' 이
+    //   아니다. 2026-12-07 에 상품 37개가 407짝 전부 '후보' 로 올라와 하루 8칸을
+    //   그날 공고 525건과 두고 다퉜다. 판정은 그대로 두고 이 목록에서만 뺀다.
     // 지원사업이 아닌 것으로 보이는 공고(교육·행사·채용)는 **뒤로 민다.**
     // 거르지는 않는다 — 돈을 주는 공고가 잘못 걸릴 수 있어서, 하루 8칸 안에서
-    // 순서만 양보시킨다.
-    // 그 다음은 **확정 후보가 몇 곳인가** — 요건이 확인된 공고를 점수보다 앞에 둔다.
-    const ranked = programs.map(row => {
+    // 순서만 양보시킨다. ★ 규칙 ④ — 수집기 표시(`event_like`)에 더해 제목에
+    //   수요조사·설문·설명회·공모전·교육이 적힌 것도 같이 뒤로 민다.
+    // 그 다음은 **확정 후보가 몇 곳인가** — 요건이 확인된 공고를 앞에 둔다.
+    // 마지막 가름은 **원문에서 확인된 근거 줄 수**다 (★ 규칙 ⑥ — 점수는 늘 0).
+    const ranked = programs.filter(row => !outsideDailyReading(row as { external_id?: string | null })).map(row => {
       const live = matches.filter(m => m.program_id === row.id && m.verdict !== "mismatch").map(matchDto);
-      return { row, event: object(row.raw_payload)?.event_like === true,
+      return { row, event: object(row.raw_payload)?.event_like === true
+          || isNonGrantNotice(typeof row.title === "string" ? row.title : null),
         confirmed: live.filter(m => m.verdict_label === "후보").length,
-        score: Math.max(...live.map(m => m.score)) };
-    }).sort((a, b) => Number(a.event) - Number(b.event) || b.confirmed - a.confirmed || b.score - a.score
+        evidence: Math.max(0, ...live.map(m => m.reasons.filter(isConfirmed).length)) };
+    }).sort((a, b) => Number(a.event) - Number(b.event) || b.confirmed - a.confirmed || b.evidence - a.evidence
       || String(a.row.id).localeCompare(String(b.row.id))).slice(0, 8);
     return { review_date: this.date, programs: await Promise.all(ranked.map(async ({ row }) => ({
       ...programDto(row), matches_stale: await this.matchesStale(String(row.id), await this.requirement(String(row.id)), revision),
