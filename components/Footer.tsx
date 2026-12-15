@@ -27,12 +27,19 @@ export default function Footer() {
           <div className="lg:justify-self-end lg:pt-2">
             <div>
               <p className="text-sm font-semibold tracking-[0.08em] text-[#858585]">울림과 이야기 나누세요</p>
-              <a
-                href={`tel:${site.phone.replaceAll("-", "")}`}
-                className="mt-5 inline-block text-[2rem] font-semibold tracking-[-0.035em] hover:text-[#eb6826] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#eb6826] lg:text-[2.5rem]"
-              >
-                {site.phone}
-              </a>
+              <ul className="mt-5 space-y-2">
+                {site.divisionPhones.map((item) => (
+                  <li key={item.label} className="flex flex-wrap items-baseline gap-x-4">
+                    <span className="w-[6.5rem] shrink-0 text-base font-semibold text-[#858585]">{item.label}</span>
+                    <a
+                      href={`tel:${item.phone.replaceAll("-", "")}`}
+                      className="text-[1.6rem] font-semibold tracking-[-0.035em] hover:text-[#eb6826] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#eb6826] lg:text-[2rem]"
+                    >
+                      {item.phone}
+                    </a>
+                  </li>
+                ))}
+              </ul>
               <a
                 href={`mailto:${site.email}`}
                 className="mt-3 block text-lg text-[#555] hover:text-[#eb6826] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#eb6826]"
@@ -41,6 +48,8 @@ export default function Footer() {
               </a>
               <p className="mt-6 text-base leading-7 text-[#777]">
                 {site.businessHours}
+                <br />
+                {site.lunchHours}
                 <br />
                 {site.closedDays} 휴무
               </p>

@@ -19,10 +19,15 @@ export default function ContactBand() {
             상담 신청하기
             <ArrowRight size={20} aria-hidden="true" />
           </Link>
-          <a href={`tel:${site.phone.replaceAll("-", "")}`} className={styles.contactPhone}>
-            <Phone size={16} aria-hidden="true" />
-            {site.phone}
-          </a>
+          <div className={styles.contactPhones}>
+            {site.divisionPhones.map(({ label, phone }) => (
+              <a key={label} href={`tel:${phone.replaceAll("-", "")}`} className={styles.contactPhone}>
+                <Phone size={16} aria-hidden="true" />
+                <span className={styles.contactPhoneLabel}>{label}</span>
+                {phone}
+              </a>
+            ))}
+          </div>
         </div>
       </div>
     </section>

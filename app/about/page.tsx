@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -26,12 +27,12 @@ const pillars = [
   { icon: FileText, title: "비즈니스문서 기획·디자인", desc: "회사소개서·IR 자료·제안서·PPT 등 기업의 가치를 효과적으로 전달하는 비즈니스 문서를 기획하고 디자인합니다." },
 ];
 const credentials = [...new Set([...ceo.credentials, ...trustSignals])];
-const contactInfo = [
+const contactInfo: { icon: LucideIcon; label: string; value: string; href?: string }[] = [
   { icon: MapPin, label: "주소", value: site.address },
-  { icon: Phone, label: "대표번호", value: site.phone, href: "tel:" + site.phone.replaceAll("-", "") },
+  ...site.divisionPhones.map(({ label, phone }) => ({ icon: Phone, label, value: phone, href: "tel:" + phone.replaceAll("-", "") })),
   { icon: Printer, label: "팩스", value: site.fax },
   { icon: Mail, label: "이메일", value: site.email, href: "mailto:" + site.email },
-  { icon: Clock, label: "운영시간", value: site.businessHours + " (" + site.closedDays + " 휴무)" },
+  { icon: Clock, label: "운영시간", value: site.businessHours + "\n" + site.lunchHours + "\n" + site.closedDays + " 휴무" },
   { icon: MessageCircle, label: "카카오톡 채널", value: "채널로 바로 문의하기", href: site.kakaoUrl },
 ];
 
@@ -112,7 +113,7 @@ export default function AboutPage() {
               {contactInfo.map(({ icon: Icon, label, value, href }) => (
                 <div key={label}>
                   <dt><Icon size={16} aria-hidden="true" />{label}</dt>
-                  <dd>{href ? <a href={href} target={href.startsWith("http") ? "_blank" : undefined} rel={href.startsWith("http") ? "noreferrer" : undefined}>{value}</a> : value}</dd>
+                  <dd style={{ whiteSpace: "pre-line" }}>{href ? <a href={href} target={href.startsWith("http") ? "_blank" : undefined} rel={href.startsWith("http") ? "noreferrer" : undefined}>{value}</a> : value}</dd>
                 </div>
               ))}
             </dl>

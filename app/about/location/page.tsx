@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { Car, Clock, Mail, MapPin, MessageCircle, Phone, Printer, TrainFront } from "lucide-react";
 import ContactBand from "@/components/ContactBand";
@@ -16,12 +17,12 @@ export const metadata: Metadata = {
 
 const mapSrc = `https://www.google.com/maps?q=${encodeURIComponent(site.address)}&hl=ko&z=17&output=embed`;
 
-const info = [
+const info: { icon: LucideIcon; label: string; value: string; href?: string }[] = [
   { icon: MapPin, label: "주소", value: site.address },
-  { icon: Phone, label: "대표번호", value: site.phone, href: `tel:${site.phone.replaceAll("-", "")}` },
+  ...site.divisionPhones.map(({ label, phone }) => ({ icon: Phone, label, value: phone, href: `tel:${phone.replaceAll("-", "")}` })),
   { icon: Printer, label: "팩스", value: site.fax },
   { icon: Mail, label: "이메일", value: site.email, href: `mailto:${site.email}` },
-  { icon: Clock, label: "운영시간", value: `${site.businessHours} (${site.closedDays} 휴무)` },
+  { icon: Clock, label: "운영시간", value: `${site.businessHours} · ${site.lunchHours} (${site.closedDays} 휴무)` },
   { icon: MessageCircle, label: "카카오톡 채널", value: "채널로 바로 문의하기", href: site.kakaoUrl },
 ];
 

@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 };
 
 const channels = [
-  { icon: Phone, label: "전화 문의", value: site.phone, href: `tel:${site.phone.replaceAll("-", "")}` },
+  ...site.divisionPhones.map(({ label, phone }) => ({ icon: Phone, label: `전화 문의 · ${label}`, value: phone, href: `tel:${phone.replaceAll("-", "")}` })),
   { icon: MessageCircle, label: "카카오톡 채널", value: "채널로 바로 문의", href: site.kakaoUrl },
   { icon: Mail, label: "이메일", value: site.email, href: `mailto:${site.email}` },
 ];
@@ -80,7 +80,11 @@ export default function ContactPage() {
                 <div>
                   <Clock size={18} aria-hidden="true" />
                   <p>
-                    {site.businessHours} · {site.closedDays} 휴무
+                    {site.businessHours}
+                    <br />
+                    {site.lunchHours}
+                    <br />
+                    {site.closedDays} 휴무
                   </p>
                 </div>
               </div>
