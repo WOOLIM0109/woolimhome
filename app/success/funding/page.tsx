@@ -8,7 +8,7 @@ import SectionHeader from "@/components/SectionHeader";
 import SuccessEvidenceDialog from "@/components/SuccessEvidenceDialog";
 import ProgramResultsList from "@/components/ProgramResultsList";
 import { consultingCases } from "@/data/content";
-import { fundingHeadline, getProgramResults, selectByCategory } from "@/lib/program-results/public-results";
+import { fundingHeadline, getProgramResults, ledgerCaption, selectByCategory } from "@/lib/program-results/public-results";
 import { buildCanonical } from "@/lib/site-config";
 import { breadcrumbSchema, itemListSchema } from "@/lib/schema";
 
@@ -218,7 +218,7 @@ export default async function FundingSuccessPage() {
             <SectionHeader
               eyebrow="전체 선정 내역"
               title={`지원사업 선정 ${ledger.total}건`}
-              description={`기업별로 묶어 정리했습니다. 정부지원금 누적 ${payload.funding.text}.`}
+              description={`${ledgerCaption(ledger.years, ledger.companies.length, ledger.total)} · 정부지원금 누적 ${payload.funding.text}. 기업 보호를 위해 상호 대신 업종으로 적었습니다.`}
             />
             <ProgramResultsList
               companies={ledger.companies}

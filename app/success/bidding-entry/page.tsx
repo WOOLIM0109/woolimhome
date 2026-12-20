@@ -8,7 +8,7 @@ import PageHero from "@/components/PageHero";
 import SectionHeader from "@/components/SectionHeader";
 import ProgramResultsList from "@/components/ProgramResultsList";
 import { pptCases } from "@/data/content";
-import { getProgramResults, selectByCategory } from "@/lib/program-results/public-results";
+import { getProgramResults, ledgerCaption, selectByCategory } from "@/lib/program-results/public-results";
 import { buildCanonical } from "@/lib/site-config";
 import { breadcrumbSchema, itemListSchema } from "@/lib/schema";
 
@@ -178,7 +178,7 @@ export default async function BiddingEntrySuccessPage() {
             <SectionHeader
               eyebrow="전체 성과 내역"
               title={`낙찰·입점·인증 ${ledger.total}건`}
-              description="기업별로 묶어 정리했습니다. 계약금액은 공개 가능한 건만 적었습니다."
+              description={`${ledgerCaption(ledger.years, ledger.companies.length, ledger.total)} · 계약금액은 공개 가능한 건만 적었습니다. 기업 보호를 위해 상호 대신 업종으로 적었습니다.`}
             />
             <ProgramResultsList
               companies={ledger.companies}

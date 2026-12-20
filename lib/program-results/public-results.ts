@@ -81,8 +81,13 @@ export function selectByCategory(
   payload: ProgramResultsPayload | null,
   categories: readonly string[],
   rowsPerCompany = 3,
-): { companies: ProgramResultCompany[]; others: ProgramResultItem[]; total: number } {
-  if (!payload) return { companies: [], others: [], total: 0 };
+): {
+  companies: ProgramResultCompany[];
+  others: ProgramResultItem[];
+  total: number;
+  years: { from: number; to: number } | null;
+} {
+  if (!payload) return { companies: [], others: [], total: 0, years: null };
   const wanted = new Set(categories);
 
   const companies = payload.companies
@@ -101,7 +106,24 @@ export function selectByCategory(
 
   const others = payload.others.filter((item) => wanted.has(item.category));
   const total = companies.reduce((sum, company) => sum + company.total, 0) + others.length;
-  return { companies, others, total };
+
+  // 몇 해에 걸친 실적인지 적어 두면 숫자가 어디서 왔는지 읽힙니다.
+  const years = [...companies.flatMap((company) => company.items), ...others]
+    .map((item) => Number(item.year))
+    .filter((year) => Number.isFinite(year));
+  const span = years.length ? { from: Math.min(...years), to: Math.max(...years) } : null;
+
+  return { companies, others, total, years: span };
+}
+
+/** 「2023~2026년 · 28개 기업 · 39건」 */
+export function ledgerCaption(
+  years: { from: number; to: number } | null,
+  companyCount: number,
+  total: number,
+): string {
+  const period = years ? (years.from === years.to ? `${years.to}년` : `${years.from}~${years.to}년`) : "";
+  return [period, companyCount ? `${companyCount}개 기업` : "", `${total}건`].filter(Boolean).join(" · ");
 }
 
 /** 「21억+」처럼 큰 숫자 한 덩어리. 정확한 금액은 목록 아래에 적습니다. */

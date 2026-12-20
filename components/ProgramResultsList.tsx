@@ -12,11 +12,18 @@ type Props = {
   footnote?: string;
 };
 
-function Meta({ industry, region }: { industry?: string; region?: string }) {
-  // 빈 칸은 「-」 대신 아예 숨깁니다 (대표 확인 2026-12-08).
-  const parts = [industry, region].filter(Boolean);
-  if (!parts.length) return null;
-  return <p className="mt-1 text-[14px] text-[var(--muted)]">{parts.join(" · ")}</p>;
+/**
+ * 이름 대신 업종을 앞에 세웁니다.
+ *
+ * 「W사」만 적으면 누구 실적인지도, 어떤 회사인지도 안 보여서 숫자만 떠
+ * 있습니다. 「데이터·AI 기업」이라고 적으면 이름을 밝히지 않고도 어떤 회사의
+ * 실적인지 읽힙니다. 머리글자는 같은 업종이 여럿일 때 구분하는 꼬리표로
+ * 내립니다. 업종을 아직 안 적은 회사만 머리글자가 제목이 됩니다.
+ */
+function heading(company: ProgramResultCompany): { title: string; sub: string } {
+  const tail = [company.label, company.region].filter(Boolean).join(" · ");
+  if (!company.industry) return { title: company.label, sub: company.region ?? "" };
+  return { title: `${company.industry} 기업`, sub: tail };
 }
 
 function Row({ item }: { item: ProgramResultItem }) {
@@ -38,6 +45,7 @@ function Row({ item }: { item: ProgramResultItem }) {
 
 function CompanyCard({ company, rowsPerCompany }: { company: ProgramResultCompany; rowsPerCompany: number }) {
   const [open, setOpen] = useState(false);
+  const { title, sub } = heading(company);
   const shown = open ? company.items : company.items.slice(0, rowsPerCompany);
   const hidden = Math.max(0, company.items.length - rowsPerCompany);
 
@@ -45,8 +53,8 @@ function CompanyCard({ company, rowsPerCompany }: { company: ProgramResultCompan
     <article className="border border-[var(--line)] bg-white p-6">
       <header className="flex items-baseline justify-between gap-4">
         <div className="min-w-0">
-          <h3 className="text-xl font-bold text-[#171717]">{company.label}</h3>
-          <Meta industry={company.industry} region={company.region} />
+          <h3 className="text-xl font-bold text-[#171717]">{title}</h3>
+          {sub ? <p className="mt-1 text-[14px] text-[var(--muted)]">{sub}</p> : null}
         </div>
         <p className="shrink-0 text-[14px] font-bold text-[#777777]">{company.total}건</p>
       </header>
