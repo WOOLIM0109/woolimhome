@@ -273,7 +273,7 @@ export class ProgramAdminService {
     for (let offset = 0; offset < ids.length; offset += 100) {
       const chunk = ids.slice(offset, offset + 100);
       const [p, r] = await Promise.all([
-        allRows((start, end) => this.admin.from("openchat_programs").select("id,title,source_url,deadline_at,status,event_like:raw_payload->>event_like")
+        allRows((start, end) => this.admin.from("openchat_programs").select("id,title,source_url,deadline_at,status,external_id,event_like:raw_payload->>event_like")
           .in("id", chunk).order("id").range(start, end)),
         // 쓰는 칸만 읽는다. 요건 전체(근거 문장 포함)는 공고마다 크다.
         allRows((start, end) => this.admin.from("openchat_program_requirements")
@@ -307,7 +307,8 @@ export class ProgramAdminService {
       programs: programs.map(row => ({ id: String(row.id), title: String(row.title ?? ""), status: String(row.status ?? ""),
         source_url: typeof row.source_url === "string" ? row.source_url : null,
         deadline_at: typeof row.deadline_at === "string" ? row.deadline_at : null,
-        event_like: row.event_like === true || row.event_like === "true" })),
+        event_like: row.event_like === true || row.event_like === "true",
+        external_id: typeof row.external_id === "string" ? row.external_id : null })),
       requirements: new Map(requirements.map(row => [String(row.program_id), {
         support_amount_text: row.support_amount_text, submission_documents: row.submission_documents,
         deadline_at: row.deadline_at } as DeliveryRequirement])),
