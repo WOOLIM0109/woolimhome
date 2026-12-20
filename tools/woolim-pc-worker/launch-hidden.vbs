@@ -21,4 +21,6 @@ If Not files.FileExists(target) Then
 End If
 If Not files.FileExists(target) Then WScript.Quit 1
 command = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & target & """"
-shell.Run command, 0, False
+' Wait for the script: the scheduled task stays Running, so IgnoreNew keeps one copy
+' and the 5-minute check does not start a second, window-less duplicate.
+WScript.Quit shell.Run(command, 0, True)
