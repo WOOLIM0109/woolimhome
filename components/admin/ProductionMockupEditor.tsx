@@ -6,9 +6,11 @@ import { readJsonResponse } from "@/lib/http/read-json";
 type TitleSpec = { main: string; sub: string; showSub: boolean; style: "bold" };
 type SessionImage = { url: string; kind: "thumbnail" | "body_image" };
 type Session = { id: string; status: string; createdAt: string; localReviewUrl: string | null;
-  errorCode: string | null; snapshotHash: string | null; images: SessionImage[]; setId?: string };
+  errorCode: string | null; snapshotHash: string | null; images: SessionImage[]; setId?: string;
+  targetWorkerId: string | null; workerId: string | null };
+export type MockupTargetWorker = { id: string; name: string; online: boolean; editing: boolean };
 type TitleRevision = { activeSetId: string | null; updatedAt: string };
-type SessionData = { sessions: Session[]; title: { available: boolean; current: TitleSpec | null; revision: TitleRevision | null; reason?: string } };
+type SessionData = { workers: MockupTargetWorker[]; sessions: Session[]; title: { available: boolean; current: TitleSpec | null; revision: TitleRevision | null; reason?: string } };
 type TitleCandidate = { candidateId: string; expectedUpdatedAt: string; manifestHash: string; url: string; title: TitleSpec };
 type Preview = { url: string; label: string; proof: string | null };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -47,6 +49,10 @@ export function productionMockupError(value: unknown) {
     THUMBNAIL_VERIFIED_BASE_REQUIRED: "제목을 편집할 수 있는 확인된 목업이 없습니다.\n‘PC에서 새 목업 준비’를 누르고 5장을 확인·교체한 뒤 제목을 수정하세요.",
     THUMBNAIL_PREVIEW_LIMIT: "미리보기 요청이 잠시 많아졌습니다.\n잠시 뒤 ‘제목 미리보기 만들기’를 직접 다시 누르세요.",
     MOCKUP_EXISTING_JOB_RUNNING: "기존 이미지 작업이 실행 중입니다.\n작업이 끝나면 ‘상태 새로고침’을 누른 뒤 ‘PC에서 새 목업 준비’를 누르세요.",
+    MOCKUP_TARGET_PC_REQUIRED: "편집 화면을 열 PC를 고르지 않았습니다.\n‘편집 화면을 열 PC’에서 지금 이 화면을 보고 있는 PC를 고른 뒤 다시 누르세요.",
+    MOCKUP_TARGET_PC_UNKNOWN: "고른 PC가 등록되어 있지 않습니다.\n‘상태 새로고침’을 누른 뒤 목록에서 다시 고르세요. 계속 없으면 담당자에게 PC 등록을 요청하세요.",
+    MOCKUP_TARGET_PC_OFFLINE: "고른 PC가 꺼져 있거나 워커가 멈춰 있습니다.\n그 PC를 켜고 1~2분 뒤 ‘상태 새로고침’을 누른 다음 다시 요청하세요.",
+    MOCKUP_TARGET_PC_BUSY: "고른 PC에서 다른 작업물의 목업 편집이 아직 끝나지 않았습니다.\n그 편집을 끝내거나 그 작업물에서 ‘이 준비 요청 취소’를 누른 뒤 다시 요청하세요.",
     MOCKUP_SESSION_ALREADY_OPEN: "이미 준비 중인 요청이 있습니다.\n‘상태 새로고침’을 눌러 해당 요청을 확인하세요.",
     MOCKUP_BRIDGE_SOURCE_CONNECT_TIMEOUT: "사무실 PC가 원본 PPT를 받으려 했지만 세 번 다시 시도한 뒤에도 연결되지 않았습니다.\n인터넷 연결을 확인한 뒤 ‘상태 새로고침’을 누르고 이어서 ‘PC에서 새 목업 준비’를 누르세요. 계속 막히면 담당자에게 오류 코드를 전달하세요.",
     MOCKUP_BRIDGE_SOURCE_DOWNLOAD_STALLED: "사무실 PC가 원본 PPT를 받던 중 더 이상 데이터가 들어오지 않아 멈췄습니다. 원본 파일과 만든 이미지는 그대로 유지됩니다.\n인터넷 연결을 확인한 뒤 ‘상태 새로고침’을 누르고 이어서 ‘PC에서 새 목업 준비’를 누르세요. 계속 막히면 담당자에게 오류 코드를 전달하세요.",
@@ -76,6 +82,19 @@ function checkedTitle(value: unknown): TitleSpec | null {
   return typeof title.main === "string" && typeof title.sub === "string" && typeof title.showSub === "boolean" && title.style === "bold"
     ? { main: title.main, sub: title.sub, showSub: title.showSub, style: "bold" } : null;
 }
+const WORKER_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+function checkedWorkers(value: unknown): MockupTargetWorker[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(raw => raw && typeof raw === "object" && WORKER_ID.test(String(raw.id)) && typeof raw.name === "string"
+    ? [{ id: String(raw.id), name: raw.name.slice(0,60), online: raw.online === true, editing: raw.editing === true }] : []);
+}
+/** Why a PC cannot take a new edit request, or "" when it can. */
+export function mockupTargetBlock(worker: MockupTargetWorker | undefined) {
+  if (!worker) return "편집 화면을 열 PC를 먼저 고르세요. 지금 이 화면을 보고 있는 PC를 고르면 됩니다.";
+  if (!worker.online) return `${worker.name}가 꺼져 있거나 워커가 멈춰 있습니다. 그 PC를 켜고 1~2분 뒤 ‘상태 새로고침’을 누르세요.`;
+  if (worker.editing) return `${worker.name}에서 다른 작업물의 목업 편집이 아직 끝나지 않았습니다. 그 편집을 끝내거나 그 작업물에서 ‘이 준비 요청 취소’를 누른 뒤 다시 고르세요.`;
+  return "";
+}
 export function checkedMockupSessions(value: Record<string,unknown>): SessionData {
   if (!Array.isArray(value.sessions) || !value.title || typeof value.title !== "object") throw new Error("목업 편집 상태 응답을 확인할 수 없습니다. 기존 이미지는 유지됩니다.");
   const sessions = value.sessions.map(raw => {
@@ -85,6 +104,8 @@ export function checkedMockupSessions(value: Record<string,unknown>): SessionDat
       errorCode: typeof raw.errorCode === "string" && /^[A-Z0-9_:-]{1,100}$/.test(raw.errorCode) ? raw.errorCode : null,
       snapshotHash: typeof raw.snapshotHash === "string" && SHA.test(raw.snapshotHash) ? raw.snapshotHash : null,
       ...(typeof raw.setId === "string" && UUID.test(raw.setId) ? { setId: raw.setId } : {}),
+      targetWorkerId: typeof raw.targetWorkerId === "string" && WORKER_ID.test(raw.targetWorkerId) ? raw.targetWorkerId : null,
+      workerId: typeof raw.workerId === "string" && WORKER_ID.test(raw.workerId) ? raw.workerId : null,
       images: raw.images.map((image: Record<string,unknown>) => {
         const url = productionMockupImageUrl(image?.url);
         if (!url || !["thumbnail","body_image"].includes(String(image?.kind))) throw new Error("검토 이미지 주소가 올바르지 않습니다.");
@@ -101,7 +122,7 @@ export function checkedMockupSessions(value: Record<string,unknown>): SessionDat
       || typeof raw.updatedAt !== "string" || !Number.isFinite(Date.parse(raw.updatedAt))) throw new Error("제목 편집 기준 상태가 올바르지 않습니다.");
     revision = { activeSetId: raw.activeSetId as string | null, updatedAt: raw.updatedAt };
   }
-  return { sessions, title: { available: title.available === true, current: checkedTitle(title.current),
+  return { workers: checkedWorkers(value.workers), sessions, title: { available: title.available === true, current: checkedTitle(title.current),
     revision,
     ...(typeof title.reason === "string" ? { reason: title.reason.slice(0,500) } : {}) } };
 }
@@ -135,6 +156,7 @@ export default function ProductionMockupEditor({ workItemId, title: workTitle, c
   const [preview,setPreview] = useState<Preview | null>(null);
   const [seen,setSeen] = useState<string[]>([]);
   const [approved,setApproved] = useState<Record<string,boolean>>({});
+  const [targetWorkerId,setTargetWorkerId] = useState("");
   const [titleSpec,setTitleSpec] = useState<TitleSpec>(blankTitle);
   const [candidate,setCandidate] = useState<TitleCandidate | null>(null);
   const [titleInspected,setTitleInspected] = useState(false);
@@ -202,11 +224,12 @@ export default function ProductionMockupEditor({ workItemId, title: workTitle, c
   }
   async function createSession() {
     await guarded(async () => {
-      const result = await jsonRequest(endpoint,{action:"create"});
+      const result = await jsonRequest(endpoint,{action:"create",workerId:targetWorkerId});
       if (typeof result.id !== "string" || !UUID.test(result.id)) throw new Error("작업 요청 접수 여부를 확인하지 못했습니다. 상태 새로고침으로 확인해 주세요.");
       const next = await readState();
       if (!next.sessions.some(session => session.id === result.id)) throw new Error("접수한 준비 요청의 상태를 아직 확인하지 못했습니다.");
-      setMessage("PC 준비 요청을 접수했습니다. 기존 이미지는 교체하지 않았습니다.");
+      const name = next.workers.find(worker => worker.id === targetWorkerId)?.name ?? targetWorkerId;
+      setMessage(`${name}로 준비 요청을 보냈습니다. 1~2분 뒤 ‘상태 새로고침’을 누르면 그 PC에서 열 편집 버튼이 나타납니다. 기존 이미지는 교체하지 않았습니다.`);
     });
   }
   async function cancelSession(session: Session) {
@@ -264,7 +287,9 @@ export default function ProductionMockupEditor({ workItemId, title: workTitle, c
   const applyTitleReasonId = `mockup-${workItemId}-apply-title`;
   const createReason = busy ? "요청 처리가 끝나면 새 목업을 준비할 수 있습니다."
     : !data ? "‘상태 새로고침’으로 준비 상태를 먼저 확인하세요."
-    : liveSession ? "진행 중인 요청을 먼저 확인·교체하거나 ‘이 준비 요청 취소’를 눌러야 새 목업을 준비할 수 있습니다." : "";
+    : liveSession ? "진행 중인 요청을 먼저 확인·교체하거나 ‘이 준비 요청 취소’를 눌러야 새 목업을 준비할 수 있습니다."
+    : mockupTargetBlock(data.workers.find(worker => worker.id === targetWorkerId));
+  const workerName = (id: string | null) => id ? data?.workers.find(worker => worker.id === id)?.name ?? id : null;
   const previewReason = busy ? "요청 처리가 끝나면 제목 미리보기를 만들 수 있습니다."
     : !data?.title.available ? "먼저 ‘PC에서 새 목업 준비’로 만든 5장을 확인·교체해야 제목 미리보기를 만들 수 있습니다."
     : !titleSpec.main.trim() ? "메인 제목을 입력해야 미리보기를 만들 수 있습니다."
@@ -287,11 +312,11 @@ export default function ProductionMockupEditor({ workItemId, title: workTitle, c
         <p className="mt-4 rounded-xl border border-orange-200 bg-orange-50 p-3 text-sm">원고·발행 정보는 유지하고 확인한 이미지만 교체합니다. 새 후보를 만드는 동안 기존 완성본은 유지됩니다.</p>
         {error && <p role="alert" className="mt-3 whitespace-pre-line rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         {message && <p role="status" className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
-        <div className="my-4 flex flex-wrap gap-2"><button type="button" className={buttonClass} disabled={busy} aria-describedby={busy ? busyReasonId : undefined} onClick={() => void guarded(async () => {await readState();setMessage("최신 준비 상태를 확인했습니다.");})}>상태 새로고침</button><button type="button" className={primaryClass} disabled={Boolean(createReason)} aria-describedby={createReason ? createReasonId : undefined} onClick={() => void createSession()}>PC에서 새 목업 준비</button><span className="self-center text-xs text-[var(--muted)]">요청 버튼을 누를 때만 PC 작업을 만듭니다.</span>{createReason && <p id={createReasonId} className="w-full text-xs text-[var(--muted)]">{createReason}</p>}</div>
+        <div className="my-4 flex flex-wrap gap-2"><button type="button" className={buttonClass} disabled={busy} aria-describedby={busy ? busyReasonId : undefined} onClick={() => void guarded(async () => {await readState();setMessage("최신 준비 상태를 확인했습니다.");})}>상태 새로고침</button><button type="button" className={primaryClass} disabled={Boolean(createReason)} aria-describedby={createReason ? createReasonId : undefined} onClick={() => void createSession()}>PC에서 새 목업 준비</button><label className="flex items-center gap-2 self-center text-sm">편집 화면을 열 PC<select value={targetWorkerId} disabled={busy || !data} onChange={event => setTargetWorkerId(event.target.value)} className="rounded-lg border border-[var(--line)] bg-white px-2 py-1.5 text-sm"><option value="">PC 고르기</option>{data?.workers.map(worker => <option key={worker.id} value={worker.id}>{worker.name}{!worker.online ? " · 꺼짐" : worker.editing ? " · 다른 편집 중" : ""}</option>)}</select></label><span className="self-center text-xs text-[var(--muted)]">요청 버튼을 누를 때만 PC 작업을 만듭니다.</span>{createReason && <p id={createReasonId} className="w-full text-xs text-[var(--muted)]">{createReason}</p>}</div>
         <section className="rounded-xl border border-[var(--line)] bg-white p-4"><h3 className="font-bold">현재 사용 중인 이미지</h3><div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{currentImages.map((asset,index) => <button key={asset.id} type="button" className="overflow-hidden rounded-lg border border-[var(--line)]" onClick={() => showImage(asset.public_url,`현재 이미지 ${index+1}`,null)}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={asset.public_url} alt={`현재 ${asset.asset_type === "thumbnail" ? "썸네일" : "내지"} ${index+1}`} className="aspect-square w-full object-contain"/><span className="block p-2 text-xs">현재 {asset.asset_type === "thumbnail" ? "썸네일" : `이미지 ${index+1}`}</span></button>)}</div>{!currentImages.length && <p className="mt-2 text-sm text-[var(--muted)]">등록된 현재 이미지가 없습니다.</p>}</section>
-        <section className="mt-4 rounded-xl border border-[var(--line)] bg-white p-4"><h3 className="font-bold">새 목업 준비·검토</h3><p className="mt-2 text-xs text-[var(--muted)]">PC 검토 화면은 워커가 설치된 같은 사무실 PC에서 열어야 합니다. 다른 PC에서는 연결되지 않습니다. 변환·장표 선정·블러·슬롯을 확인한 뒤 새 후보 5장을 검토하세요.</p>
+        <section className="mt-4 rounded-xl border border-[var(--line)] bg-white p-4"><h3 className="font-bold">새 목업 준비·검토</h3><p className="mt-2 text-xs text-[var(--muted)]">장표·블러·슬롯 편집 화면은 위에서 고른 PC에서만 열립니다. 지금 이 화면을 보고 있는 PC를 고르세요. 변환·장표 선정·블러·슬롯을 확인한 뒤 새 후보 5장을 검토하세요.</p>
           {!data && <p className="mt-3 text-sm">{busy ? "준비 상태를 확인하는 중입니다…" : "상태 새로고침을 눌러 주세요."}</p>}
           {data?.sessions.length===0 && <p className="mt-3 text-sm text-[var(--muted)]">새 목업 준비 요청이 없습니다.</p>}
           {data?.sessions.map(session => {
@@ -304,7 +329,7 @@ export default function ProductionMockupEditor({ workItemId, title: workTitle, c
             const activationReasonId=`mockup-${workItemId}-${session.id}-activate`;
             const terminal=["activated","completed","cancelled","failed"].includes(session.status);
             const sessionError=session.errorCode ? productionMockupError(session.errorCode) : "";
-            return <article key={session.id} className="mt-3 rounded-xl border border-[var(--line)] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><strong className="text-sm">{stageLabel(session.status)}</strong><p className="text-xs text-[var(--muted)]">{session.createdAt.replace("T"," ").slice(0,19)}</p></div>{!terminal && <button type="button" className={buttonClass} disabled={busy} aria-describedby={busy ? busyReasonId : undefined} onClick={()=>void cancelSession(session)}>이 준비 요청 취소</button>}</div>
+            return <article key={session.id} className="mt-3 rounded-xl border border-[var(--line)] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><strong className="text-sm">{stageLabel(session.status)}</strong><p className="text-xs text-[var(--muted)]">{session.createdAt.replace("T"," ").slice(0,19)}{workerName(session.workerId ?? session.targetWorkerId) && ` · ${workerName(session.workerId ?? session.targetWorkerId)}에서 열림`}</p></div>{!terminal && <button type="button" className={buttonClass} disabled={busy} aria-describedby={busy ? busyReasonId : undefined} onClick={()=>void cancelSession(session)}>이 준비 요청 취소</button>}</div>
               {sessionError && <p className="mt-2 whitespace-pre-line text-xs text-red-800">{terminal ? sessionError.replaceAll('‘이 준비 요청 취소’ 후 ','') : sessionError} 기존 완성본은 유지됩니다.</p>}
               {session.status === "failed" && <p className="mt-2 text-xs text-red-800">이 준비 요청을 다시 진행할 방법은 없습니다. ‘PC에서 새 목업 준비’를 눌러 새로 요청하세요.</p>}
               {session.localReviewUrl && !terminal && <a href={session.localReviewUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="mt-3 inline-block rounded-lg bg-slate-800 px-3 py-2 text-sm font-bold text-white">이 PC의 장표·블러·슬롯 편집 열기</a>}

@@ -16,7 +16,8 @@ const now='2026-09-07T12:00:00.000Z';
 const entered={main:'행사 대행 제안서',sub:'광양시민의 날',showSub:true,style:'bold'};
 const imageUrl=index=>`/api/admin/assets?bucket=portfolio-rendered&path=verified-local%2F${workId}%2F${sessionId}%2F${index}.png`;
 const session=(overrides={})=>({id:sessionId,status:'staged',createdAt:now,localReviewUrl:null,errorCode:null,snapshotHash:sha,images:Array.from({length:5},(_,i)=>({kind:i?'body_image':'thumbnail',url:imageUrl(i)})),...overrides});
-const state=(overrides={})=>({sessions:[],title:{available:true,current:null},...overrides});
+const workers=[{id:'woolim-staff-pc',name:'울림 직원 PC',online:true,editing:false},{id:'woolim-office-pc',name:'울림 사무실 PC',online:true,editing:true},{id:'woolim-staff-pc-2',name:'울림 직원 PC 2',online:false,editing:false}];
+const state=(overrides={})=>({workers,sessions:[],title:{available:true,current:null},...overrides});
 const candidate=()=>({candidateId,expectedUpdatedAt:now,manifestHash:sha,url:`/api/admin/assets?bucket=portfolio-rendered&path=verified-thumbnail%2F${workId}%2F${candidateId}.png`});
 
 function all(root,predicate){
@@ -39,7 +40,7 @@ function harness(overrides={}){
  const input=label=>{const labels=all(tree,n=>n.type==='label'&&words(n).trim().startsWith(label));assert.equal(labels.length,1,label);return all(labels[0],n=>n.type==='input')[0];};
  const flush=async()=>{for(let i=0;i<8;i++)await new Promise(resolve=>setImmediate(resolve));render();};
  render();
- return {exports,requests,responses,render,button,input,flush,get tree(){return tree;},get activated(){return activated;},respond(body,status=200){responses.push({body,status});},async click(text){const b=button(text);assert.equal(Boolean(b.props.disabled),false,text+' disabled');b.props.onClick();await flush();},change(label,value){const element=input(label);element.props.onChange({target:{value,checked:value}});render();},async open(data=state()){this.respond(data);await this.click('목업·썸네일 편집');},fullLoad(){const img=all(tree,n=>n.type==='img'&&typeof n.props.onLoad==='function');assert.equal(img.length,1);img[0].props.onLoad();render();},fullFail(){const img=all(tree,n=>n.type==='img'&&typeof n.props.onError==='function');assert.equal(img.length,1);img[0].props.onError();render();}};
+ return {exports,requests,responses,render,button,input,flush,get tree(){return tree;},get activated(){return activated;},respond(body,status=200){responses.push({body,status});},async click(text){const b=button(text);assert.equal(Boolean(b.props.disabled),false,text+' disabled');b.props.onClick();await flush();},pickPc(id){const found=all(tree,n=>n.type==='select');assert.equal(found.length,1);found[0].props.onChange({target:{value:id}});render();},change(label,value){const element=input(label);element.props.onChange({target:{value,checked:value}});render();},async open(data=state()){this.respond(data);await this.click('목업·썸네일 편집');},fullLoad(){const img=all(tree,n=>n.type==='img'&&typeof n.props.onLoad==='function');assert.equal(img.length,1);img[0].props.onLoad();render();},fullFail(){const img=all(tree,n=>n.type==='img'&&typeof n.props.onError==='function');assert.equal(img.length,1);img[0].props.onError();render();}};
 }
 
 test('client allows only same-origin candidate images and strict loopback launch links',()=>{
@@ -143,8 +144,10 @@ test('verified full-set receipt immediately clears prior title candidate even if
 
 test('create and cancellation are explicit and require read-back receipts, never auto-create on GET',async()=>{
  const h=harness();await h.open();assert.equal(h.requests.length,1);
+ assert.equal(h.button('PC에서 새 목업 준비').props.disabled,true);assert.match(words(h.tree),/편집 화면을 열 PC를 먼저 고르세요/);
+ h.pickPc('woolim-staff-pc');
  h.respond({id:sessionId,status:'queued'});h.respond(state({sessions:[session({status:'queued',snapshotHash:null,images:[]})]}));await h.click('PC에서 새 목업 준비');
- assert.deepEqual(h.requests[1].body,{action:'create'});assert.equal(h.button('PC에서 새 목업 준비').props.disabled,true);
+ assert.deepEqual(h.requests[1].body,{action:'create',workerId:'woolim-staff-pc'});assert.match(words(h.tree),/울림 직원 PC로 준비 요청을 보냈습니다/);assert.equal(h.button('PC에서 새 목업 준비').props.disabled,true);
  h.respond({cancelled:true,sessionId});h.respond(state({sessions:[session({status:'cancelled',snapshotHash:null,images:[]})]}));await h.click('이 준비 요청 취소');
  assert.deepEqual(h.requests[3].body,{action:'cancel',sessionId});assert.equal(h.activated,0);assert.equal(h.requests.length,5);assert.match(words(h.tree),/기존 완성본은 유지/);
 });
@@ -241,7 +244,7 @@ test('existing title-too-wide error guidance stays unchanged',()=>{
 test('failed requests disclose that they cannot resume and direct staff to an available new-request button',async()=>{
  const h=harness();await h.open(state({sessions:[session({status:'failed',errorCode:'MOCKUP_IMAGE_INPUTS_CHANGED',images:[],snapshotHash:null})]}));
  assert.match(words(h.tree),/이 준비 요청을 다시 진행할 방법은 없습니다/);assert.doesNotMatch(words(h.tree),/‘이 준비 요청 취소’ 후/);
- assert.equal(h.button('PC에서 새 목업 준비').props.disabled,false);
+ h.pickPc('woolim-staff-pc');assert.equal(h.button('PC에서 새 목업 준비').props.disabled,false);
 });
 
 test('activation rejection renders both reason and next action without replacing existing images',async()=>{
@@ -250,4 +253,16 @@ test('activation rejection renders both reason and next action without replacing
  h.change('새 후보 5장의',true);h.respond({error:'IMAGE_SET_BODY_MAPPING_REQUIRED'},409);await h.click('확인한 목업 5장으로 교체');
  const alerts=all(h.tree,node=>node.props?.role==='alert');assert.equal(alerts.length,1);assert.match(words(alerts[0]),/그림 네 자리를 모두 찾지 못했습니다\.\n본문에/);assert.match(words(alerts[0]),/같은 후보로 다시 교체/);assert.match(alerts[0].props.className,/whitespace-pre-line/);assert.equal(h.activated,0);
  assert.equal(all(h.tree,node=>node.type==='img'&&node.props.src==='/existing-thumbnail.png').length,1);
+});
+
+test('new edit requests must name a PC that is on and free, and each request shows where it opens',async()=>{
+ const h=harness();await h.open(state({sessions:[session({status:'review',snapshotHash:null,images:[],workerId:'woolim-staff-pc'})]}));
+ assert.match(words(h.tree),/울림 직원 PC에서 열림/);
+ const h2=harness();await h2.open();
+ for(const [id,reason] of [['woolim-staff-pc-2',/꺼져 있거나 워커가 멈춰/],['woolim-office-pc',/다른 작업물의 목업 편집이 아직 끝나지 않았습니다/]]){
+  h2.pickPc(id);assert.equal(h2.button('PC에서 새 목업 준비').props.disabled,true);assert.match(words(h2.tree),reason);
+ }
+ const options=all(h2.tree,n=>n.type==='option').map(words);
+ assert.deepEqual(options,['PC 고르기','울림 직원 PC','울림 사무실 PC · 다른 편집 중','울림 직원 PC 2 · 꺼짐']);
+ assert.match(h2.exports.productionMockupError('MOCKUP_TARGET_PC_OFFLINE'),/그 PC를 켜고/);
 });
