@@ -6,7 +6,9 @@ import JsonLd from "@/components/JsonLd";
 import PageHero from "@/components/PageHero";
 import SectionHeader from "@/components/SectionHeader";
 import SuccessEvidenceDialog from "@/components/SuccessEvidenceDialog";
+import ProgramResultsList from "@/components/ProgramResultsList";
 import { consultingCases } from "@/data/content";
+import { fundingHeadline, getProgramResults, selectByCategory } from "@/lib/program-results/public-results";
 import { buildCanonical } from "@/lib/site-config";
 import { breadcrumbSchema, itemListSchema } from "@/lib/schema";
 
@@ -17,11 +19,21 @@ export const metadata: Metadata = {
   alternates: { canonical: buildCanonical("/success/funding") },
 };
 
-const summary = [
+const FALLBACK_SUMMARY = [
   { value: "20억+", label: "사업 진입 2년 내 누적 유치" },
   { value: "1,000+", label: "보유 컨설팅 사례" },
   { value: "8억", label: "단일 과제 최대 선정" },
 ];
+
+// 실적 원본 표에서 바로 세어 옵니다. 표를 못 읽으면 지금까지 쓰던 숫자를 씁니다.
+function buildSummary(totalManwon: number | null) {
+  if (totalManwon === null) return FALLBACK_SUMMARY;
+  return [
+    { value: fundingHeadline(totalManwon), label: "사업 진입 2년 내 누적 유치" },
+    FALLBACK_SUMMARY[1],
+    FALLBACK_SUMMARY[2],
+  ];
+}
 
 const process = [
   { icon: Target, step: "01", title: "기업 상황 진단", description: "성장 단계, 자금 목적, 준비 수준을 먼저 확인합니다." },
@@ -29,8 +41,13 @@ const process = [
   { icon: FileText, step: "03", title: "문서·발표 구조화", description: "평가 기준에 맞춰 계획서와 발표자료의 논리를 정리합니다." },
 ];
 
-export default function FundingSuccessPage() {
+export const revalidate = 1800;
+
+export default async function FundingSuccessPage() {
   const [featuredCase, ...otherCases] = consultingCases;
+  const { payload, available } = await getProgramResults();
+  const ledger = selectByCategory(payload, ["지원사업"], payload?.rowsPerCompany ?? 3);
+  const summary = buildSummary(available && payload ? payload.funding.totalManwon : null);
 
   return (
     <div className={styles.page}>
@@ -194,6 +211,24 @@ export default function FundingSuccessPage() {
           </p>
         </div>
       </section>
+
+      {ledger.total > 0 && payload ? (
+        <section className="border-b border-[var(--line)] bg-[#f6f6f4]">
+          <div className={styles.content}>
+            <SectionHeader
+              eyebrow="전체 선정 내역"
+              title={`지원사업 선정 ${ledger.total}건`}
+              description={`기업별로 묶어 정리했습니다. 정부지원금 누적 ${payload.funding.text}.`}
+            />
+            <ProgramResultsList
+              companies={ledger.companies}
+              others={ledger.others}
+              rowsPerCompany={payload.rowsPerCompany ?? 3}
+              updatedAt={payload.updatedAt}
+            />
+          </div>
+        </section>
+      ) : null}
 
       <section className="bg-white">
         <div className={styles.content}>
