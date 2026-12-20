@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
       "./lib/portfolio/approved-16x9-templates.ts",
       "./lib/portfolio/approved-a4-landscape-templates.ts",
       "./lib/portfolio/approved-a4-portrait-templates.ts",
+      "./lib/portfolio/approved-portrait-4x3-templates.ts",
       "./lib/portfolio/approved-mockup-suites.ts",
       "./lib/portfolio/approved-mockup-runtime.ts",
       "./lib/portfolio/approved-mockup-title.ts",
