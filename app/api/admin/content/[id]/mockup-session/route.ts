@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';
 import {authenticatedAdmin,contentAdmin} from '@/lib/content-ops/data';
 import {assertMockupImageInputs,expectedMockupActiveSetId,isUuid,plainObject,requireKeys} from '@/lib/portfolio/production-session';
-import {requestProductionMockup,readMockupSource,sameOriginMutation,publicMockupError} from '@/lib/portfolio/production-session-server';
+import {requestProductionMockup,readMockupSource,sameOriginMutation,publicMockupError,listMockupTargetWorkers} from '@/lib/portfolio/production-session-server';
 import {productionSetManifest,validateProductionDescriptor} from '@/lib/portfolio/production-descriptor';
 import {verifyProductionObjects} from '@/lib/portfolio/production-storage';
 import {activePortfolioImageSetId,preparePortfolioImageSetCommit,portfolioImageSetAssetUrl} from '@/lib/portfolio/image-set';
@@ -11,7 +11,7 @@ const headers={'Cache-Control':'private, no-store',Vary:'Cookie'};
 export async function GET(_request:Request,context:{params:Promise<{id:string}>}){
  if(!await authenticatedAdmin())return NextResponse.json({error:'Unauthorized'},{status:401});
  const {id}=await context.params;if(!isUuid(id))return NextResponse.json({error:'MOCKUP_WORK_ITEM_INVALID'},{status:400});
- const db=contentAdmin(),{data:rows,error}=await db.from('portfolio_mockup_sessions').select('id,status,created_at,local_review_url,error_code,descriptor_hash,descriptor').eq('work_item_id',id).order('created_at',{ascending:false}).limit(8);
+ const db=contentAdmin(),{data:rows,error}=await db.from('portfolio_mockup_sessions').select('id,status,created_at,local_review_url,error_code,descriptor_hash,descriptor,target_worker_id,worker_id').eq('work_item_id',id).order('created_at',{ascending:false}).limit(8);
  if(error)return NextResponse.json({error:'MOCKUP_SCHEMA_NOT_READY'},{status:503,headers});
  const {data:item,error:itemError}=await db.from('content_work_items').select('metadata,updated_at').eq('id',id).eq('format','portfolio').maybeSingle();
  if(itemError||!item)return NextResponse.json({error:'MOCKUP_WORK_ITEM_NOT_FOUND'},{status:404,headers});
@@ -23,7 +23,9 @@ export async function GET(_request:Request,context:{params:Promise<{id:string}>}
   const {data:version}=await db.from('portfolio_thumbnail_versions').select('manifest').eq('id',versionId).eq('work_item_id',id).maybeSingle();
   current=plainObject(plainObject(version?.manifest).render).titleSpec??null;
  }
- return NextResponse.json({sessions:(rows||[]).map(row=>({id:row.id,status:row.status,createdAt:row.created_at,localReviewUrl:row.local_review_url,errorCode:row.error_code,snapshotHash:row.descriptor_hash,
+ let workers:Awaited<ReturnType<typeof listMockupTargetWorkers>>;
+ try{workers=await listMockupTargetWorkers();}catch{return NextResponse.json({error:'MOCKUP_SCHEMA_NOT_READY'},{status:503,headers});}
+ return NextResponse.json({workers,sessions:(rows||[]).map(row=>({id:row.id,status:row.status,createdAt:row.created_at,localReviewUrl:row.local_review_url,errorCode:row.error_code,snapshotHash:row.descriptor_hash,targetWorkerId:row.target_worker_id??null,workerId:row.worker_id??null,
   images:['staged','activated'].includes(row.status)?[0,1,2,3,4].map(i=>({kind:i===0?'thumbnail':'body_image',url:portfolioImageSetAssetUrl(`verified-local/${id}/${row.id}/${i}.png`)})):[]})),title:{available:Boolean(base),current,revision:{activeSetId:activeId,updatedAt:item.updated_at},reason:base?null:'새 편집 경로로 목업을 확정하면 제목만 바로 수정할 수 있습니다.'}},{headers});
 }
 export async function POST(request:Request,context:{params:Promise<{id:string}>}){
@@ -32,7 +34,7 @@ export async function POST(request:Request,context:{params:Promise<{id:string}>}
  try{
   sameOriginMutation(request);if(!isUuid(id))throw new Error('MOCKUP_WORK_ITEM_INVALID');
   const body=await request.json(),action=body.action;
-  if(action==='create'){requireKeys(body,['action']);return NextResponse.json(await requestProductionMockup(id,actor.id),{headers});}
+  if(action==='create'){requireKeys(body,['action','workerId']);return NextResponse.json(await requestProductionMockup(id,actor.id,body.workerId),{headers});}
   requireKeys(body,['action','sessionId','snapshotHash','outputInspected']);
   if(!isUuid(body.sessionId))throw new Error('MOCKUP_SESSION_INVALID');
   const {data:session,error}=await db.from('portfolio_mockup_sessions').select('*').eq('id',body.sessionId).eq('work_item_id',id).maybeSingle();

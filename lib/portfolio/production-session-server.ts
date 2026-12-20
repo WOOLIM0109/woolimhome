@@ -2,6 +2,7 @@ import 'server-only';
 import {randomUUID} from 'node:crypto';
 import {contentAdmin} from '@/lib/content-ops/data';
 import {sharedDriveDownloadAuthorization} from '@/lib/naver-works/client';
+import {summarizeWorkers,type ContentWorkerRecord} from '@/lib/pc-worker/status';
 import {canonicalHash,createMockupSessionBinding,assertMockupImageInputs,expectedMockupActiveSetId,isUuid,plainObject,MOCKUP_BRIDGE_VERSION} from './production-session';
 
 export async function readMockupSource(workItemId:string) {
@@ -24,7 +25,23 @@ export async function readMockupSource(workItemId:string) {
  const source=plainObject(downloads[0].result), binding=createMockupSessionBinding(item,candidateId,source);
  return {item,source,binding};
 }
-export async function requestProductionMockup(workItemId:string,actor:string) {
+const WORKER_ID=/^[a-z0-9][a-z0-9_-]{0,63}$/;
+/** PCs an administrator can send an edit request to. The review page opens only
+ * on the PC that claims the session, so the request names that PC up front. */
+export async function listMockupTargetWorkers(now=Date.now()) {
+ const db=contentAdmin();
+ const [{data:workers,error},{data:open,error:openError}]=await Promise.all([
+  db.from('content_workers').select('id,display_name,status,current_job_id,last_seen_at,last_error'),
+  db.from('portfolio_mockup_sessions').select('worker_id').in('status',['preparing','review','uploading']),
+ ]);
+ if(error||openError)throw new Error('MOCKUP_SCHEMA_NOT_READY');
+ const busy=new Set((open||[]).map(row=>row.worker_id).filter(Boolean));
+ return summarizeWorkers((workers||[]) as ContentWorkerRecord[],now).workers
+  .map(worker=>({id:worker.id,name:worker.display_name||worker.id,online:worker.online,editing:busy.has(worker.id)}))
+  .sort((a,b)=>Number(b.online)-Number(a.online)||a.name.localeCompare(b.name,'ko'));
+}
+export async function requestProductionMockup(workItemId:string,actor:string,targetWorkerId:unknown) {
+ if(typeof targetWorkerId!=='string'||!WORKER_ID.test(targetWorkerId))throw new Error('MOCKUP_TARGET_PC_REQUIRED');
  const resolved=await readMockupSource(workItemId),db=contentAdmin();
  let {item,binding}=resolved;
  const {source}=resolved;
@@ -42,9 +59,13 @@ export async function requestProductionMockup(workItemId:string,actor:string) {
   item=updated;binding=createMockupSessionBinding(item,binding.candidateId,source);
  }
  if(running?.[0])return {id:running[0].id,status:running[0].status,reused:true};
+ const target=(await listMockupTargetWorkers()).find(worker=>worker.id===targetWorkerId);
+ if(!target)throw new Error('MOCKUP_TARGET_PC_UNKNOWN');
+ if(!target.online)throw new Error('MOCKUP_TARGET_PC_OFFLINE');
+ if(target.editing)throw new Error('MOCKUP_TARGET_PC_BUSY');
  // Only the source link is repaired above; generation uses a separate image-only queue.
  const id=randomUUID();
- const {error}=await db.from('portfolio_mockup_sessions').insert({id,work_item_id:workItemId,candidate_id:binding.candidateId,requested_by:actor,binding:{...binding,version:MOCKUP_BRIDGE_VERSION},status:'queued'});
+ const {error}=await db.from('portfolio_mockup_sessions').insert({id,work_item_id:workItemId,candidate_id:binding.candidateId,requested_by:actor,binding:{...binding,version:MOCKUP_BRIDGE_VERSION},status:'queued',target_worker_id:targetWorkerId});
  if(error)throw new Error(error.code==='23505'?'MOCKUP_SESSION_ALREADY_OPEN':'MOCKUP_SESSION_CREATE_FAILED');
  return {id,status:'queued',reused:false,expectedUpdatedAt:item.updated_at};
 }
