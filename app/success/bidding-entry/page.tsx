@@ -6,7 +6,9 @@ import ContactBand from "@/components/ContactBand";
 import JsonLd from "@/components/JsonLd";
 import PageHero from "@/components/PageHero";
 import SectionHeader from "@/components/SectionHeader";
+import ProgramResultsList from "@/components/ProgramResultsList";
 import { pptCases } from "@/data/content";
+import { getProgramResults, ledgerCaption, selectByCategory } from "@/lib/program-results/public-results";
 import { buildCanonical } from "@/lib/site-config";
 import { breadcrumbSchema, itemListSchema } from "@/lib/schema";
 
@@ -50,7 +52,14 @@ const workingProcess = [
   },
 ];
 
-export default function BiddingEntrySuccessPage() {
+export const revalidate = 1800;
+
+// 지원사업은 /success/funding 쪽입니다. 여기는 낙찰·입점·인증만 모읍니다.
+const LEDGER_CATEGORIES = ["입찰", "입점", "인증", "입주"] as const;
+
+export default async function BiddingEntrySuccessPage() {
+  const { payload } = await getProgramResults();
+  const ledger = selectByCategory(payload, LEDGER_CATEGORIES, payload?.rowsPerCompany ?? 3);
   const allItems = pptCases.flatMap((group) => group.items);
   const featuredCase = pptCases[0].items[0];
   const groups = pptCases.map(({ slug, group, items }) => ({ slug, group, items }));
@@ -162,6 +171,24 @@ export default function BiddingEntrySuccessPage() {
           </div>
         </div>
       </section>
+
+      {ledger.total > 0 && payload ? (
+        <section className="border-b border-[var(--line)] bg-[#f6f6f4]">
+          <div className={styles.content}>
+            <SectionHeader
+              eyebrow="전체 성과 내역"
+              title={`낙찰·입점·인증 ${ledger.total}건`}
+              description={`${ledgerCaption(ledger.years, ledger.companies.length, ledger.total)} · 계약금액은 공개 가능한 건만 적었습니다. 기업 보호를 위해 상호 대신 업종으로 적었습니다.`}
+            />
+            <ProgramResultsList
+              companies={ledger.companies}
+              others={ledger.others}
+              rowsPerCompany={payload.rowsPerCompany ?? 3}
+              updatedAt={payload.updatedAt}
+            />
+          </div>
+        </section>
+      ) : null}
 
       <section className="bg-white">
         <div className={styles.content}>
