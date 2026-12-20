@@ -66,9 +66,10 @@ Copy-BridgeInstallFile -Source (Join-Path $PSScriptRoot "bridge-launch.ps1") -De
 
 function Register-BridgeTask {
   param([string]$InstallRoot, [string]$TaskName, [string]$UserName)
-  $destinationLauncher = Join-Path $InstallRoot "bridge-launch.ps1"
-  $actionArguments = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$destinationLauncher`""
-  $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $actionArguments -WorkingDirectory $InstallRoot
+  # powershell.exe 를 바로 띄우면 5분마다 검은 창이 깜빡입니다. 창 없는 wscript 로 띄웁니다.
+  $hiddenLauncher = Join-Path $InstallRoot "launch-hidden.vbs"
+  $actionArguments = "//B //NoLogo `"$hiddenLauncher`" bridge"
+  $action = New-ScheduledTaskAction -Execute "wscript.exe" -Argument $actionArguments -WorkingDirectory $InstallRoot
   $trigger = New-ScheduledTaskTrigger -AtLogOn -User $UserName
   $principal = New-ScheduledTaskPrincipal -UserId $UserName -LogonType Interactive -RunLevel Limited
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `

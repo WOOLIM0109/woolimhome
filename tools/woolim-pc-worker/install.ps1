@@ -28,6 +28,11 @@ $InstallRoot = Join-Path $WorkerRoot "app"
 $DestinationWorker = Join-Path $InstallRoot "worker.ps1"
 $TaskName = "Woolim Worker - $WorkerId"
 $actionArguments = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$DestinationWorker`""
+# The scheduled task starts wscript, not powershell.exe. powershell.exe is a console
+# program, so Windows flashes a black window every time the task fires, even with
+# -WindowStyle Hidden. A staff PC flashed one every 5 minutes all day (2026-12-11).
+$HiddenLauncher = Join-Path $InstallRoot "launch-hidden.vbs"
+$taskArguments = "//B //NoLogo `"$HiddenLauncher`" worker"
 
 # 어느 폴더에서 설치했는지 남깁니다.
 # 워커는 이 경로를 보고 스스로 최신인지 확인합니다.
@@ -45,7 +50,9 @@ if ($PSCmdlet.ShouldProcess($InstallRoot, "Install Woolim worker files")) {
   foreach ($fileName in @(
     "worker.ps1", "install.ps1", "uninstall.ps1", "setup.ps1", "diagnose.ps1", "README.md",
     # 바탕화면에서 더블클릭으로 켜고 끄는 파일들.
-    "worker-control.ps1", "worker-on.cmd", "worker-off.cmd", "worker-status.cmd"
+    "worker-control.ps1", "worker-on.cmd", "worker-off.cmd", "worker-status.cmd",
+    # 예약 작업이 창 없이 워커를 띄울 때 쓰는 파일.
+    "launch-hidden.vbs"
   )) {
     $sourcePath = Join-Path $PSScriptRoot $fileName
     $destinationPath = Join-Path $InstallRoot $fileName
@@ -119,7 +126,7 @@ if ($NoAutoStart) {
     throw "Windows Scheduled Tasks cmdlets are unavailable. Run on Windows 10/11 PowerShell 5.1 or use -NoAutoStart."
   }
   $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-  $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $actionArguments -WorkingDirectory $InstallRoot
+  $action = New-ScheduledTaskAction -Execute "wscript.exe" -Argument $taskArguments -WorkingDirectory $InstallRoot
   $trigger = New-ScheduledTaskTrigger -AtLogOn -User $currentUser
   $principal = New-ScheduledTaskPrincipal -UserId $currentUser -LogonType Interactive -RunLevel Limited
   $settings = New-ScheduledTaskSettingsSet `
