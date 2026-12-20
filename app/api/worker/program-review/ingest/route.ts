@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { authenticateWorker } from "@/lib/pc-worker/auth";
+import { checkIngestRequest } from "@/lib/program-review/ingest-auth";
 import {
   IngestError,
   ingestPrograms,
@@ -16,13 +16,26 @@ export const maxDuration = 300;
 /**
  * 대표 PC 수집기가 공고를 올리는 통로입니다.
  *
- * 포트폴리오 목업과 같은 워커 인증을 씁니다 (`x-woolim-worker-id` + Bearer).
+ * 인증은 `x-woolim-worker-id` + Bearer 이고, 열쇠 명단은 **이 통로 전용**입니다
+ * (`INGEST_WORKER_SECRETS`). 포트폴리오 목업 PC 들과 명단을 나눠 쓰지 않습니다 —
+ * 까닭은 `lib/program-review/ingest-auth.ts` 주석에 적혀 있습니다.
  * 하는 일과 지키는 선은 `lib/program-review/worker-ingest.ts` 주석에 적혀 있습니다.
  */
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
-  const authentication = authenticateWorker(request, body);
-  if (authentication.response) return authentication.response;
+  const gate = checkIngestRequest(request.headers, body);
+  if (!gate.ok) {
+    // ★ 흔적을 남깁니다. 2026-12-08 부터 13일 동안 수집기가 날마다 막혔는데
+    //   서버 쪽에는 아무 기록도 없었습니다 — 막힌 것을 아무도 보지 못한 것이
+    //   멈춤보다 더 아팠습니다. 열쇠 값은 적지 않고, 이름과 까닭만 적습니다.
+    console.error(gate.status === 503
+      ? "[program-ingest] INGEST_WORKER_SECRETS 가 비어 있어 받지 못했습니다"
+      : `[program-ingest] 받지 못했습니다 (${gate.status} ${gate.error})`);
+    return NextResponse.json(
+      { error: gate.error },
+      { status: gate.status, headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
 
   try {
     const payload = parseIngestBody(body);
@@ -47,7 +60,7 @@ export async function POST(request: Request) {
     // 그 지역 공고가 다음 밤부터 올라옵니다. `latestMatchRegions` 주석 참고.
     const matchRegions = await latestMatchRegions(admin);
     return NextResponse.json(
-      { worker: authentication.worker.id, ...result, ...(folded ? { duplicates: folded } : {}),
+      { worker: gate.worker.id, ...result, ...(folded ? { duplicates: folded } : {}),
         ...(matchRegions ? { match_regions: matchRegions } : {}) },
       { headers: { "Cache-Control": "private, no-store" } },
     );

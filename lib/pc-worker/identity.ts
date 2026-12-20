@@ -82,7 +82,9 @@ export function parseWorkerSecrets(raw: string | undefined) {
   }
 }
 
-function equalSecret(supplied: string, expected: string) {
+// 공고 올리기 전용 문(`lib/program-review/ingest-auth.ts`)도 같은 비교를 씁니다.
+// 글자 수가 같을 때만 시간이 일정한 비교를 합니다 — 길이로도 새지 않게.
+export function equalSecret(supplied: string, expected: string) {
   const suppliedBytes = Buffer.from(supplied);
   const expectedBytes = Buffer.from(expected);
   return suppliedBytes.length === expectedBytes.length
