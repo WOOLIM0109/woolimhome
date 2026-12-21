@@ -6,7 +6,7 @@
 )
 
 $ErrorActionPreference = "Stop"
-$WorkerVersion = "2.11.0"
+$WorkerVersion = "2.12.0"
 
 # The console window cannot be hidden reliably: PowerPoint COM needs the
 # interactive session. So the window will be seen, and an unlabeled PowerShell
@@ -400,6 +400,132 @@ function Remove-StaleJobDirectories {
       Write-WorkerLog "Could not remove stale job directory $($directory.Name): $($_.Exception.Message)"
     }
   }
+}
+
+<#
+  오래된 편집 파일 정리
+
+  목업을 편집할 때마다 원본과 작업 이미지가 p\ 에, 업데이트할 때마다 편집 프로그램
+  한 벌이 preparation-runtimes\ 와 staging\ 에 남습니다. 지우는 곳이 없어서
+  사무실 PC에 3GB가 쌓였습니다(2026-12-21).
+
+  영구 삭제이므로 확인된 것만 지웁니다.
+    · 편집 기록: 이 PC에서 할 일이 끝난 상태(staged/activated/failed/cancelled)이고
+      기록이 30일 넘게 바뀌지 않은 것. 상태를 읽지 못하면 남깁니다
+    · 편집 프로그램: 지금 버전과 바로 전 버전은 항상 남깁니다.
+      설정을 읽지 못하면 하나도 지우지 않습니다
+    · 이름이 예상과 다르거나 링크가 섞인 폴더는 건드리지 않습니다
+  redaction-carry(가림 좌표)는 대상이 아닙니다.
+#>
+function Remove-VerifiedOldDirectory {
+  param(
+    [Parameter(Mandatory = $true)][string]$Path,
+    [Parameter(Mandatory = $true)][string]$Parent,
+    [string]$LastFile = ""
+  )
+
+  $full = [IO.Path]::GetFullPath($Path)
+  $parentFull = [IO.Path]::GetFullPath($Parent).TrimEnd("\")
+  if (-not [string]::Equals([IO.Path]::GetDirectoryName($full), $parentFull, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "CLEANUP_PATH_INVALID"
+  }
+  # 링크를 따라가 밖의 파일을 지우지 않도록, 하나라도 있으면 통째로 남깁니다.
+  # 한 단계씩 내려가므로 링크 안쪽은 들여다보지도 않습니다.
+  $pending = New-Object 'System.Collections.Generic.Stack[System.IO.DirectoryInfo]'
+  $pending.Push((New-Object IO.DirectoryInfo $full))
+  while ($pending.Count -gt 0) {
+    $current = $pending.Pop()
+    if ($current.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "CLEANUP_LINK_FOUND" }
+    foreach ($child in $current.GetFileSystemInfos()) {
+      if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "CLEANUP_LINK_FOUND" }
+      if ($child -is [IO.DirectoryInfo]) { $pending.Push($child) }
+    }
+  }
+  # 중간에 실패해도 다음에 다시 판단할 수 있도록 상태 기록은 마지막에 지웁니다.
+  foreach ($child in @(Get-ChildItem -LiteralPath $full -Force -ErrorAction Stop)) {
+    if ($LastFile -and $child.Name -eq $LastFile) { continue }
+    Remove-Item -LiteralPath $child.FullName -Recurse -Force -ErrorAction Stop
+  }
+  Remove-Item -LiteralPath $full -Recurse -Force -ErrorAction Stop
+}
+
+function Remove-OldMockupFiles {
+  param(
+    [Parameter(Mandatory = $true)][string]$Root,
+    [Parameter(Mandatory = $true)][string]$MutexName,
+    [int]$OlderThanDays = 30
+  )
+
+  $cutoff = [DateTime]::UtcNow.AddDays(-1 * [Math]::Max(30, $OlderThanDays))
+  $removed = 0
+
+  $sessionsRoot = Join-Path $Root "p"
+  foreach ($directory in @(Get-ChildItem -LiteralPath $sessionsRoot -Directory -ErrorAction SilentlyContinue)) {
+    if ($directory.Name -cnotmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') { continue }
+    try {
+      $recordPath = Join-Path $directory.FullName "bridge-session.json"
+      if (-not (Test-Path -LiteralPath $recordPath -PathType Leaf)) { continue }
+      if ((Get-Item -LiteralPath $recordPath).LastWriteTimeUtc -ge $cutoff) { continue }
+      $record = Get-Content -LiteralPath $recordPath -Encoding UTF8 -Raw | ConvertFrom-Json
+      if ([string]$record.sessionId -cne $directory.Name) { continue }
+      if (@("staged", "activated", "failed", "cancelled") -cnotcontains [string]$record.state) { continue }
+      Remove-VerifiedOldDirectory -Path $directory.FullName -Parent $sessionsRoot -LastFile "bridge-session.json"
+      $removed++
+      Write-WorkerLog "Removed old mockup session $($directory.Name) ($($record.state))."
+    } catch {
+      Write-WorkerLog "Kept mockup session $($directory.Name): $($_.Exception.Message)"
+    }
+  }
+
+  # 업데이트·되돌리기와 같은 잠금을 씁니다. 진행 중이면 다음 실행으로 미룹니다.
+  $updateMutex = New-Object System.Threading.Mutex($false, $MutexName)
+  $ownsUpdateMutex = $false
+  try {
+    try { $ownsUpdateMutex = $updateMutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $ownsUpdateMutex = $true }
+    if (-not $ownsUpdateMutex) { return $removed }
+
+    $targets = @()
+    $stagingRoot = Join-Path $Root "staging"
+    foreach ($directory in @(Get-ChildItem -LiteralPath $stagingRoot -Directory -ErrorAction SilentlyContinue)) {
+      if ($directory.Name -cmatch '^\d{8}-\d{6}-\d{3}-[0-9a-f]{32}$') {
+        $targets += [pscustomobject]@{ Directory = $directory; Parent = $stagingRoot }
+      }
+    }
+
+    $keep = @()
+    try {
+      $config = Get-Content -LiteralPath (Join-Path $Root "bridge-runtime.json") -Encoding UTF8 -Raw -ErrorAction Stop | ConvertFrom-Json
+      $fingerprints = @([string]$config.fingerprint)
+      if ($config.previous) { $fingerprints += [string]$config.previous.fingerprint }
+      if (@($fingerprints | Where-Object { $_ -notmatch '^[0-9a-fA-F]{64}$' }).Count -eq 0) {
+        $keep = @($fingerprints | ForEach-Object { "1.0.0-" + $_ })
+      }
+    } catch { $keep = @() }
+    if ($keep.Count -gt 0) {
+      $runtimesRoot = Join-Path $Root "preparation-runtimes"
+      foreach ($directory in @(Get-ChildItem -LiteralPath $runtimesRoot -Directory -ErrorAction SilentlyContinue)) {
+        if ($directory.Name -match '^1\.0\.0-[0-9a-f]{64}$' -and $keep -notcontains $directory.Name) {
+          $targets += [pscustomobject]@{ Directory = $directory; Parent = $runtimesRoot }
+        }
+      }
+    }
+
+    foreach ($target in $targets) {
+      $directory = $target.Directory
+      if ($directory.CreationTimeUtc -ge $cutoff -or $directory.LastWriteTimeUtc -ge $cutoff) { continue }
+      try {
+        Remove-VerifiedOldDirectory -Path $directory.FullName -Parent $target.Parent
+        $removed++
+        Write-WorkerLog "Removed old mockup program files $($directory.Name)."
+      } catch {
+        Write-WorkerLog "Kept mockup program files $($directory.Name): $($_.Exception.Message)"
+      }
+    }
+  } finally {
+    if ($ownsUpdateMutex) { $updateMutex.ReleaseMutex() }
+    $updateMutex.Dispose()
+  }
+  return $removed
 }
 
 function Upload-SignedFile {
@@ -2345,6 +2471,12 @@ try {
     exit 0
   }
   Write-WorkerLog "Starting worker $WorkerVersion as '$WorkerName' for $ServerUrl."
+  # 정리에 실패해도 변환 작업은 계속합니다.
+  try {
+    Remove-OldMockupFiles -Root $WorkerRoot -MutexName "Local\WoolimBridgeUpdate-$WorkerId" | Out-Null
+  } catch {
+    Write-WorkerLog "Old mockup file cleanup failed: $($_.Exception.Message)"
+  }
 
 do {
   try {
