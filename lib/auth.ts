@@ -24,6 +24,7 @@ const DEVELOPMENT_ADMIN_EMAILS = [
 export type AuthEnvironment = {
   ADMIN_EMAILS?: string;
   PARTNER_EMAILS?: string;
+  OWNER_EMAILS?: string;
   NODE_ENV?: string;
 };
 
@@ -31,6 +32,7 @@ function currentEnvironment(): AuthEnvironment {
   return {
     ADMIN_EMAILS: process.env.ADMIN_EMAILS,
     PARTNER_EMAILS: process.env.PARTNER_EMAILS,
+    OWNER_EMAILS: process.env.OWNER_EMAILS,
     NODE_ENV: process.env.NODE_ENV,
   };
 }
@@ -72,6 +74,19 @@ export function isAdmin(email?: string | null) {
 
 export function isPartner(email?: string | null) {
   return Boolean(email && getPartnerEmails().includes(email.toLowerCase()));
+}
+
+/**
+ * 편성을 최종 승인하는 대표 계정입니다. 관리자이면서 OWNER_EMAILS 에도 있어야 합니다.
+ *
+ * 비어 있으면 아무도 승인하지 못합니다. 기본값을 두면 직원이 올린 것을
+ * 직원이 승인하게 되어도 아무도 모릅니다.
+ */
+export function isOwner(email?: string | null, environment: AuthEnvironment = currentEnvironment()) {
+  const normalized = email?.toLowerCase();
+  return Boolean(normalized
+    && getAdminEmails(environment).includes(normalized)
+    && parseEmails(environment.OWNER_EMAILS)?.includes(normalized));
 }
 
 export function canUsePartnerPortal(email?: string | null) {
