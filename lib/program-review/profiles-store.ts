@@ -3,7 +3,12 @@ import { ProgramApiError } from "./agent-auth.ts";
 
 export const SELF_PROFILE_IDS = ["woolim-company", "cellavento"] as const;
 export const PROFILE_FIELDS = ["region", "founded_on", "business_type", "industries", "employees", "revenue_krw", "revenue_band",
-  "certifications", "certifications_complete", "has_support_history", "notes"] as const;
+  "certifications", "certifications_complete", "has_support_history", "notes",
+  // 분야 축. 저장소(valid_openchat_self_profile_patch)와 고객사 쪽(customer-profiles.ts)은 11-03 부터
+  // 이 두 칸을 받는데 여기만 빠져 있어서, 자사 프로필은 아이템 분야를 적을 길이 없었다.
+  //   item_fields     : 무엇을 만들고 파는지
+  //   item_not_fields : 확실히 아닌 분야. 애매하면 비운다
+  "item_fields", "item_not_fields"] as const;
 export type ApprovedSelfProfile = { id: string; name: string; aliases: string[]; profile: Record<string, unknown>; version: number; updated_at: string };
 
 export function profileKey(value: string) {
@@ -31,7 +36,7 @@ export function validateProfilePatch(value: unknown) {
       if (typeof item !== "boolean") throw new ProgramApiError(400, "INVALID_FIELD");
       result[key] = item;
     } else if (item === null) result[key] = null;
-    else if (["industries", "certifications"].includes(key)) result[key] = stringList(item, 100, 200);
+    else if (["industries", "certifications", "item_fields", "item_not_fields"].includes(key)) result[key] = stringList(item, 100, 200);
     else if (["employees", "revenue_krw"].includes(key)) {
       if (typeof item !== "number" || !Number.isSafeInteger(item) || item < 0) throw new ProgramApiError(400, "INVALID_FIELD");
       result[key] = item;
