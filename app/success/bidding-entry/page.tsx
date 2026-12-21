@@ -54,8 +54,8 @@ const workingProcess = [
 
 export const revalidate = 1800;
 
-// 지원사업은 /success/funding 쪽입니다. 여기는 낙찰·입점·인증만 모읍니다.
-const LEDGER_CATEGORIES = ["입찰", "입점", "인증", "입주"] as const;
+// 지원사업은 /success/funding 쪽입니다. 여기는 낙찰·입점·인증·수상만 모읍니다.
+const LEDGER_CATEGORIES = ["입찰", "입점", "인증", "입주", "대회"] as const;
 
 export default async function BiddingEntrySuccessPage() {
   const { payload } = await getProgramResults();
@@ -177,7 +177,7 @@ export default async function BiddingEntrySuccessPage() {
           <div className={styles.content}>
             <SectionHeader
               eyebrow="전체 성과 내역"
-              title={`낙찰·입점·인증 ${ledger.total}건`}
+              title={`낙찰·입점·인증${selectByCategory(payload, ["대회"]).total ? "·수상" : ""} ${ledger.total}건`}
               description={`${ledgerCaption(ledger.years, ledger.companies.length, ledger.total)} · 계약금액은 공개 가능한 건만 적었습니다. 기업 보호를 위해 상호 대신 업종으로 적었습니다.`}
             />
             <ProgramResultsList

@@ -46,7 +46,9 @@ export const revalidate = 1800;
 export default async function FundingSuccessPage() {
   const [featuredCase, ...otherCases] = consultingCases;
   const { payload, available } = await getProgramResults();
-  const ledger = selectByCategory(payload, ["지원사업"], payload?.rowsPerCompany ?? 3);
+  const ledger = selectByCategory(payload, ["지원사업", "정책자금"], payload?.rowsPerCompany ?? 3);
+  // 정책자금은 갚는 돈이라 사례로만 싣고 누적 지원금에는 더하지 않습니다. 합계는 창구가 이미 지원금만 셉니다.
+  const hasLoan = selectByCategory(payload, ["정책자금"]).total > 0;
   const summary = buildSummary(available && payload ? payload.funding.totalManwon : null);
 
   return (
@@ -217,8 +219,8 @@ export default async function FundingSuccessPage() {
           <div className={styles.content}>
             <SectionHeader
               eyebrow="전체 선정 내역"
-              title={`지원사업 선정 ${ledger.total}건`}
-              description={`${ledgerCaption(ledger.years, ledger.companies.length, ledger.total)} · 정부지원금 누적 ${payload.funding.text}. 기업 보호를 위해 상호 대신 업종으로 적었습니다.`}
+              title={`${hasLoan ? "지원사업·정책자금" : "지원사업"} 선정 ${ledger.total}건`}
+              description={`${ledgerCaption(ledger.years, ledger.companies.length, ledger.total)} · 정부지원금 누적 ${payload.funding.text}${hasLoan ? "(정책자금 제외)" : ""}. 기업 보호를 위해 상호 대신 업종으로 적었습니다.`}
             />
             <ProgramResultsList
               companies={ledger.companies}
