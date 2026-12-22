@@ -1,3 +1,4 @@
+import { isCancelledPortfolioItem } from "@/lib/naver-works/portfolio-pipeline";
 import { NextResponse } from "next/server";
 import { authenticatedAdmin, contentAdmin } from "@/lib/content-ops/data";
 import { supportedPortfolioFile } from "@/lib/naver-works/client";
@@ -25,7 +26,7 @@ export async function GET() {
       if (controlError) throw new Error(controlError.message);
       return readPortfolioDedupeInventory(control.hash_threshold ?? 4, { readOnly: true });
     })(),
-    admin.from("content_work_items").select("id,title,status")
+    admin.from("content_work_items").select("id,title,status,metadata")
       .eq("channel", "naver_design").eq("format", "portfolio")
       .in("status", ["researching", "creating", "draft_waiting", "on_hold", "review_required"]),
   ]);
@@ -58,8 +59,12 @@ export async function GET() {
     counts[state] = (counts[state] || 0) + 1;
     return counts;
   }, {});
-  const activePortfolioItems = (portfolioItems || []).filter(item => ["researching", "creating", "draft_waiting"].includes(item.status));
-  const heldPortfolioItems = (portfolioItems || []).filter(item => ["on_hold", "review_required"].includes(item.status));
+  // 취소한 작업은 진행 중으로 세지 않습니다. 자동 회차(activePortfolioReason)와 같은 기준입니다.
+  // 12/21 취소한 건이 「조사 중」으로 남아 이 버튼까지 막았습니다.
+  const activePortfolioItems = (portfolioItems || []).filter(item => ["researching", "creating", "draft_waiting"].includes(item.status)
+    && !isCancelledPortfolioItem(item));
+  const heldPortfolioItems = (portfolioItems || []).filter(item => ["on_hold", "review_required"].includes(item.status))
+    .map(({ id, title, status }) => ({ id, title, status }));
   return NextResponse.json({
     configured: Boolean(
       process.env.NAVER_WORKS_CLIENT_ID
