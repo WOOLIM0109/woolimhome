@@ -146,7 +146,7 @@ export function writingRulesPrompt(input: {
   const rule: WritingRule = WRITING_RULES[input.key];
   return `
 [새 글쓰기 기준 — 이 글은 「${rule.name}」 순서로 쓴다]
-${input.keyword ? `- 검색어 「${input.keyword}」를 제목 앞쪽에 넣는다. 사람들이 이 말로 찾는다.` : "- 사람들이 실제로 검색하는 말을 제목 앞쪽에 넣는다."}
+${input.keyword ? `- 검색어 「${input.keyword}」를 제목 앞쪽에 넣는다. 사람들이 이 말로 찾는다. 띄어쓰기는 맞춤법대로 살린다(예: 사업계획서작성법 → 사업계획서 작성법, 부산정책자금 → 부산 정책자금).` : "- 사람들이 실제로 검색하는 말을 제목 앞쪽에 넣는다."}
 ${input.title ? `- 편성표에 정해 둔 가제: 「${input.title}」. 뜻을 유지하면 다듬어도 된다.` : ""}
 - 첫 문단 두세 문장 안에 질문에 대한 답을 먼저 쓴다. 배경 설명으로 시작하지 않는다.
 - 글은 아래 순서를 따른다. 각 단계는 h2 소제목 하나다. 소제목 문구는 독자의 말로 바꿔 쓴다.
