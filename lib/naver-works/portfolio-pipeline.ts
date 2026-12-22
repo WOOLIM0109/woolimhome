@@ -23,13 +23,29 @@ const ACTIVE_PORTFOLIO_STATUSES = ["researching", "creating", "draft_waiting"];
 const RESERVATION_SCOPE = "portfolio-reservation";
 const RESERVATION_KEY = "single-active-portfolio";
 
+/**
+ * 취소한 작업은 진행 중으로 세지 않습니다.
+ *
+ * 2026-12-21 「바이올로젠_IR_최종본」은 제작을 누르고 2초 뒤에 취소됐습니다.
+ * 그런데 이미 돌던 내려받기 단계가 1초 뒤 상태를 「조사 중」으로 되돌려 놓아,
+ * 취소된 채로 진행 중처럼 남았습니다. 이 검사가 그것을 진행 중으로 보고
+ * 다음 날 화요일 회차를 통째로 비웠습니다. 취소 표시가 있으면 건너뜁니다.
+ */
+export function isCancelledPortfolioItem(item: { metadata?: unknown }) {
+  const metadata = item.metadata && typeof item.metadata === "object"
+    ? item.metadata as Record<string, unknown>
+    : {};
+  return metadata.cancelRequested === true;
+}
+
 async function activePortfolioReason() {
   const { data, error } = await contentAdmin().from("content_work_items")
-    .select("id,title,status")
+    .select("id,title,status,metadata")
     .eq("channel", "naver_design").eq("format", "portfolio")
-    .in("status", ACTIVE_PORTFOLIO_STATUSES).limit(1).maybeSingle();
+    .in("status", ACTIVE_PORTFOLIO_STATUSES).limit(20);
   if (error) throw new Error(error.message);
-  return data ? `진행 중인 포트폴리오 작업이 있습니다: ${data.title || "제목 없음"}. 기존 작업을 먼저 확인해 주세요.` : null;
+  const active = (data || []).find((item) => !isCancelledPortfolioItem(item));
+  return active ? `진행 중인 포트폴리오 작업이 있습니다: ${active.title || "제목 없음"}. 기존 작업을 먼저 확인해 주세요.` : null;
 }
 
 /**
