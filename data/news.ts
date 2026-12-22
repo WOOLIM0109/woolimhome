@@ -11,7 +11,7 @@ export type NewsItem = {
 export const news: NewsItem[] = [
   {
     slug: "hwalcheon-middle-school-startup-class-2026",
-    title: "박미성 대표, 김해 활천중학교 청년창업가 직업체험 강의 진행",
+    title: "울림컴퍼니 박미성 대표, 김해 활천중학교 청년창업가 직업체험 강의 진행",
     date: "2026-12-10",
     source: "활천중학교",
     summary:
@@ -26,7 +26,7 @@ export const news: NewsItem[] = [
   },
   {
     slug: "suwon-startup-mentor-2026",
-    title: "박미성 대표, 수원도시재단 2026년 창업기업 멘토위원 선정",
+    title: "울림컴퍼니 박미성 대표, 수원도시재단 2026년 창업기업 멘토위원 선정",
     date: "2026-07-30",
     source: "수원도시재단",
     summary:
@@ -49,7 +49,7 @@ export const news: NewsItem[] = [
   },
   {
     slug: "mss-business-support-clinic-2026",
-    title: "박미성 대표, 중소벤처기업부 비즈니스지원단 현장클리닉 위원 위촉",
+    title: "울림컴퍼니 박미성 대표, 중소벤처기업부 비즈니스지원단 현장클리닉 위원 위촉",
     date: "2026-04-20",
     source: "중소벤처기업부",
     summary:
@@ -79,7 +79,7 @@ export const news: NewsItem[] = [
   },
   {
     slug: "cup-startup-mentoring-2026",
-    title: "박미성 대표, 부산가톨릭대학교 CUP 창업지원 멘토 참여",
+    title: "울림컴퍼니 박미성 대표, 부산가톨릭대학교 CUP 창업지원 멘토 참여",
     date: "2026-01-21",
     source: "부산가톨릭대학교",
     summary:
