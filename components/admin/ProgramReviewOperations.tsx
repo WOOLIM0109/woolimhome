@@ -38,6 +38,7 @@ const fieldNames: Record<string, string> = {
   regions: "지역", target_types: "지원 대상", business_age: "업력", min_years: "최소 연수", max_years: "최대 연수",
   basis: "기준 원문", as_of: "업력 기준일", size: "기업 규모", max_employees: "근로자 상한", max_revenue_krw: "매출 상한(원)",
   text: "원문", industries_included: "포함 업종", industries_excluded: "제외 업종", required_certifications: "필수 인증",
+  support_fields: "지원 분야", support_field_required: "분야가 자격 요건인가", exclusion_rules: "중복·명의 제한",
   bonus_points: "가점", item: "항목", points: "점수", support_amount_text: "지원 금액", self_pay_text: "자부담",
   deadline_at: "마감", contact: "문의", submission_documents: "제출 서류", name: "서류명", issuer: "발급 기관", note: "비고",
   evaluation: "평가", method: "평가 방법", criteria_text: "평가 기준", region: "지역", founded_on: "설립일",
