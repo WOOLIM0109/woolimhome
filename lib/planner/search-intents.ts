@@ -71,12 +71,13 @@ export async function analyzeSearchIntent(input: {
     actor: input.actor || "cron",
     plannedCalls: 1,
     estimatedInputTokens: 4_000,
-    estimatedOutputTokens: 2_000,
+    estimatedOutputTokens: 6_000,
   }, () => generateGeminiText({
     model: GEMINI_AUTOMATION_MODEL,
     parts: [{ text: searchIntentRequestPrompt({ ...input, keyword: input.keyword, today: koreaToday() }) }],
     tools: [{ google_search: {} }],
-    generationConfig: { temperature: 0.2, maxOutputTokens: 2_000 },
+    // 모델이 생각하는 데도 이 한도를 씁니다. 2,000으로 잡았을 때 답이 잘려 네 건 모두 읽지 못했습니다(12/23).
+    generationConfig: { temperature: 0.2, maxOutputTokens: 10_000 },
     timeoutMs: 90_000,
   })).catch((error) => {
     if (error instanceof GeminiAutomationBlocked) throw new SearchIntentError(error.message, 429);
@@ -87,7 +88,10 @@ export async function analyzeSearchIntent(input: {
     updatedBy: input.actor,
     topTitles: naverTopPosts(keyword).posts.map((post) => post.title),
   });
-  if (!intent) throw new SearchIntentError("AI 답에서 검색 의도를 읽지 못했습니다. 다시 눌러 주세요.", 502);
+  if (!intent) {
+    console.error("[검색 의도] 답을 읽지 못함", keyword, result.text.length, result.text.slice(0, 300));
+    throw new SearchIntentError("AI 답에서 검색 의도를 읽지 못했습니다. 다시 눌러 주세요.", 502);
+  }
   await storeIntent(keyword, intent);
   return intent;
 }
