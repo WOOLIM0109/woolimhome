@@ -25,7 +25,7 @@ import {
   retryPortfolioConversion,
   retryPortfolioDraft,
 } from "@/lib/portfolio/job-runner";
-import { EDITORIAL_SLOTS } from "@/lib/content-ops/config";
+import { slotByKey } from "@/lib/content-ops/writing-mode";
 import { generateContentWorkItem } from "@/lib/content-ops/generate";
 import { geminiRuntimeStatus } from "@/lib/gemini/protection";
 import { GeminiAutomationBlocked, runBudgetedGeminiAutomation } from "@/lib/gemini/automation";
@@ -122,7 +122,8 @@ type RegeneratableItem = {
 
 function slotFor(item: RegeneratableItem): EditorialSlot {
   const slotKey = typeof item.metadata?.slotKey === "string" ? item.metadata.slotKey : null;
-  const configured = EDITORIAL_SLOTS.find((slot) => slot.key === slotKey);
+  // 새 요일표로 바뀐 뒤 만든 항목도 찾도록 두 표를 다 봅니다.
+  const configured = slotByKey(slotKey, "old");
   if (configured) return configured;
   const scheduled = item.scheduled_at ? new Date(item.scheduled_at) : new Date();
   return {
@@ -794,6 +795,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       .eq("id", id)
       .single();
     if (currentError) return NextResponse.json({ error: currentError.message }, { status: 500 });
+    // 새 글쓰기 기준 시험 글은 비교용입니다. 승인되어 외주 작업실로 넘어가면 안 됩니다.
+    if ((current.metadata as Record<string, unknown> | null)?.trial === true) {
+      return NextResponse.json({ error: "시험 글은 발행하지 않습니다. 콘텐츠 편성의 「글쓰기 기준」에서 비교만 합니다." }, { status: 409 });
+    }
     expectedUpdatedAt = current.updated_at;
     statusBeforeChange = typeof current.status === "string" ? current.status : null;
     metadataBeforeChange = (current.metadata || null) as Record<string, unknown> | null;

@@ -14,7 +14,7 @@ import {
   DESIGN_TERM_GLOSSARY,
 } from "./config";
 import { PORTFOLIO_WRITING_RULES } from "./portfolio-rules";
-import { FRIENDLY_EDITORIAL_STYLE_RULES } from "./editorial-style";
+import { FRIENDLY_EDITORIAL_STYLE_RULES, NEW_EDITORIAL_STYLE_RULES as NEW_STYLE_RULES } from "./editorial-style";
 import { editorialPublicationIssues } from "./editorial-policy";
 import { insertSentenceBreaks } from "./sentence-breaks-html";
 import type { EditorialSlot } from "./types";
@@ -56,6 +56,15 @@ import {
   mostRelevantKnowledgeId,
 } from "./knowledge-routing";
 import { createStyleRevisionStamp } from "./style-revision-rules";
+import {
+  contactSectionHtml,
+  isWritingPlan,
+  writingPlanningRules,
+  writingRulesPrompt,
+  WRITING_VERSION,
+  type WritingPlan,
+} from "./category-writing";
+import { policyKnowledgePrompt } from "./policy-knowledge";
 import {
   KNOWLEDGE_POOL_LIMIT,
   selectRotatingKnowledge,
@@ -174,6 +183,7 @@ function promptFor(
   researchDossier: string,
   revision?: { note: string; previous?: GeneratedContent },
   brief?: ContentBrief | null,
+  writing?: { plan: WritingPlan; policy: string } | null,
 ) {
   const requiresKnowledge = knowledgeRequiredForSlot(slot);
   const designRules = slot.channel === "naver_design" ? `
@@ -236,7 +246,9 @@ ${formatRules}
 ${softVoiceRules}
 ${revisionRules}
 ${briefWritingRules(brief ?? null)}
-${FRIENDLY_EDITORIAL_STYLE_RULES}
+${writing ? writingRulesPrompt({ key: writing.plan.ruleKey, category: writing.plan.category, keyword: writing.plan.keyword, title: writing.plan.title }) : ""}
+${writing?.policy || ""}
+${writing ? NEW_STYLE_RULES : FRIENDLY_EDITORIAL_STYLE_RULES}
 
 선정된 주제 기획:
 ${JSON.stringify(plan)}
@@ -256,7 +268,9 @@ ${JSON.stringify(plan)}
 반드시 JSON만 반환하세요:
 {"title":"","summary":"","bodyHtml":"<h2>...</h2><p>...</p>","faq":[{"question":"","answer":""}],"tags":[""],"sourceUrls":[""],"usedKnowledgeIds":[""]}
 
-조건: 본문은 공백 제외 약 3,500자를 목표로 충분히 설명하고, 어떤 경우에도 2,000자 미만으로 줄이지 마세요. H2 3개 이상, FAQ 3개. HTML은 h2,h3,p,ul,ol,li,strong,blockquote,a만 사용하세요. FAQ 질문은 실제 고객의 말투로 작성하세요.
+${writing
+    ? "조건: 분량은 위 글 순서를 다 채우면 끝입니다. HTML은 h2,h3,p,ul,ol,li,strong,blockquote,a만 사용하세요. FAQ는 필요할 때만 0~3개, 실제 고객의 말투로 작성하세요."
+    : "조건: 본문은 공백 제외 약 3,500자를 목표로 충분히 설명하고, 어떤 경우에도 2,000자 미만으로 줄이지 마세요. H2 3개 이상, FAQ 3개. HTML은 h2,h3,p,ul,ol,li,strong,blockquote,a만 사용하세요. FAQ 질문은 실제 고객의 말투로 작성하세요."}
 
 승인된 울림 원천자료:
 ${knowledge.length ? JSON.stringify(knowledge) : "없음"}
@@ -289,6 +303,7 @@ async function requestTopicPlans({
   existing,
   scheduleKey,
   brief,
+  writing,
 }: {
   slot: EditorialSlot;
   sources: (Source & { snapshot: string })[];
@@ -296,6 +311,7 @@ async function requestTopicPlans({
   existing: ComparableContent[];
   scheduleKey: string;
   brief?: ContentBrief | null;
+  writing?: WritingPlan | null;
 }) {
   if (await generationCancellationRequested(scheduleKey)) {
     await removeCancelledGeneration(scheduleKey);
@@ -321,6 +337,7 @@ async function requestTopicPlans({
     // 이 규칙에는 '지원사업 안내는 5개 중 1개까지' 같은 조건이 들어 있어서,
     // 지정한 주제가 거기 걸리면 후보가 엉뚱한 쪽으로 밀려납니다.
     && !brief
+    && !writing
     ? `
 - 후보 5개 중 최소 3개는 아래 유형에서 서로 다른 유형으로 고른다. 같은 유형을 두 개 이상 넣지 않는다.
 - '지원사업·정책자금 안내' 유형은 5개 중 최대 1개까지만 허용한다.
@@ -343,7 +360,7 @@ ${JSON.stringify(CONSULTING_INFORMATIONAL_TOPIC_TYPES)}`
   디지털 홍보물(상세페이지·카드뉴스), 그리고 이것들을 만들 때 부딪히는 규격·색·파일·저작권 문제로 한정한다.
 - 로고·심볼·CI/BI·패키지 디자인은 울림이 수행하지 않으므로 후보로 만들지 않는다.
 - 정부지원사업·정책자금·기업인증은 후보로 만들지 않는다.
-${slot.format === "design_insight" && !brief ? `
+${slot.format === "design_insight" && !brief && !writing ? `
 - 후보 5개는 서로 다른 유형에서 고른다. 아래 예시는 결을 보여 주는 참고일 뿐이니 제목을 베끼지 않는다.
 - 실무자가 실제로 검색하는 말(사이즈, 규격, 차이, 방법, 저작권)이 주제에 드러나게 한다.
 ${JSON.stringify(DESIGN_INFORMATIONAL_TOPIC_TYPES)}` : ""}` : "";
@@ -355,7 +372,7 @@ ${JSON.stringify(DESIGN_INFORMATIONAL_TOPIC_TYPES)}` : ""}` : "";
    * 않았습니다. 그래서 겹치지만 않으면 어느 쪽으로 쏠려도 막을 것이 없었습니다.
    * 주제를 지정받았을 때(brief)는 끕니다. 사람이 정한 주제를 밀어내면 안 됩니다.
    */
-  const rotationRules = brief ? "" : topicRotationRules(underusedFamilies(
+  const rotationRules = brief || writing ? "" : topicRotationRules(underusedFamilies(
     existing.map((item) => item.fingerprint.topicFamily),
     familiesForChannel(slot.channel),
     6,
@@ -370,6 +387,7 @@ ${informationalVarietyRules}
 ${designRules}
 ${rotationRules}
 ${briefPlanningRules(brief ?? null)}
+${writing ? writingPlanningRules(writing) : ""}
 
 [최근 90일 같은 채널 콘텐츠 — 주제·제도·관점·목차가 겹치면 안 됨]
 ${JSON.stringify(recentContentSummary(existing))}
@@ -492,6 +510,11 @@ export async function generateContentWorkItem(
      * 돈을 쓰고 죽는 것보다 쓰지 않고 미루는 편이 낫습니다.
      */
     deadlineAt?: number | null;
+    /**
+     * 새 글쓰기 기준(2026-12-22)으로 쓸 때의 주문. 편성표 칸이나 그날 카테고리에서 옵니다.
+     * 없으면 예전 기준 그대로입니다. 한 번 새 기준으로 쓴 글은 수정할 때도 새 기준을 씁니다.
+     */
+    writing?: WritingPlan | null;
   } = {},
 ) {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -512,6 +535,8 @@ export async function generateContentWorkItem(
   const storedMetadata = (currentWorkItem?.metadata || {}) as Record<string, unknown> & {
     generated?: GeneratedContent;
   };
+  const writing = options.writing
+    || (isWritingPlan(storedMetadata.writingPlan) ? storedMetadata.writingPlan : null);
   const revisionNote = resolveRevisionNote(
     options.revisionNote,
     currentWorkItem?.review_note,
@@ -646,7 +671,7 @@ export async function generateContentWorkItem(
   }
   const requestedPlans = revisionNote && !options.forceNewTopic && priorRevisionPlan
     ? [contentPlanForRevision(priorRevisionPlan)]
-    : await requestTopicPlans({ slot, sources, knowledge, existing, scheduleKey, brief });
+    : await requestTopicPlans({ slot, sources, knowledge, existing, scheduleKey, brief, writing });
   const approvedKnowledgeIds = new Set(knowledge.map((item) => item.id));
   const planned = requestedPlans.map((plan) => ({
     plan: {
@@ -667,7 +692,9 @@ export async function generateContentWorkItem(
   // 대표가 주제를 지정했으면 소재가 겹친다고 취소하지 않습니다.
   // 지정한 주제로 써 달라는 요청 자체가 중복을 감수하겠다는 뜻입니다.
   // 대신 얼마나 겹치는지는 아래에서 검토 메모로 남깁니다.
-  const skipDuplicateBlock = Boolean(brief) || Boolean(revisionNote && !options.forceNewTopic);
+  // 편성표에서 고른 주제도 사람이 정한 주제입니다. 겹침은 편성할 때 이미 봅니다.
+  const skipDuplicateBlock = Boolean(brief) || Boolean(writing?.topicId)
+    || Boolean(revisionNote && !options.forceNewTopic);
   const eligiblePlans = planned.filter(({ plan, assessment }) =>
     (skipDuplicateBlock || !assessment.duplicate)
     && (!requiresKnowledge || plan.knowledgeIds.length > 0));
@@ -730,6 +757,11 @@ export async function generateContentWorkItem(
     isRevision: Boolean(revisionNote) && !options.forceNewTopic,
   });
 
+  // 컨설팅 글만 소식지 자료를 씁니다. 디자인 글에는 제도 이야기가 들어가면 안 됩니다.
+  const writingContext = writing ? {
+    plan: writing,
+    policy: slot.channel === "naver_consulting" ? await policyKnowledgePrompt(writing) : "",
+  } : null;
   articlePlans:
   for (const { plan } of eligiblePlans.slice(0, MAX_ARTICLE_ATTEMPTS)) {
     const selectedKnowledge = knowledge.filter((item) => plan.knowledgeIds.includes(item.id));
@@ -784,6 +816,7 @@ export async function generateContentWorkItem(
         ? { note: revisionNote, previous: storedMetadata.generated }
         : undefined,
       brief,
+      writingContext,
     );
     let repairInstruction = "";
     for (let repairAttempt = 0; repairAttempt < AI_ATTEMPTS.articleRepair; repairAttempt += 1) {
@@ -800,6 +833,13 @@ export async function generateContentWorkItem(
       });
       // 규칙대로 문장마다 줄을 바꿔 저장합니다.
       // 화면에서만 바꾸던 때에는 미리보기마다 모습이 달랐습니다.
+      // 고쳐 달라고 다시 보낼 때는 모델이 쓴 그대로를 보냅니다. 붙인 안내까지 보내면 두 번 붙습니다.
+      const draftForRepair = { ...generated };
+      if (writing) {
+        // 카톡 안내는 코드가 정해진 문구로 붙입니다. 모델이 써 둔 것이 있어도 그 뒤에 붙습니다.
+        generated.bodyHtml = `${generated.bodyHtml || ""}${contactSectionHtml(writing.ruleKey)}`;
+        generated.writingVersion = WRITING_VERSION;
+      }
       generated.bodyHtml = insertSentenceBreaks(sanitizeGeneratedHtml(generated.bodyHtml || ""));
       generated.faq = (generated.faq || []).map((faq) => ({
         ...faq,
@@ -840,8 +880,9 @@ export async function generateContentWorkItem(
         stage: "article",
       });
       const structuralIssues = [
-        ...(plainLength < 2000 ? [`본문 ${plainLength}자 — 최소 2,000자, 목표 3,500자로 확장`] : []),
-        ...(h2Count < 3 ? [`H2 ${h2Count}개 — 최소 3개로 보완`] : []),
+        // 새 기준 글은 분량·소제목 수를 보지 않습니다. 순서를 다 채웠는지는 사람이 봅니다.
+        ...(!writing && plainLength < 2000 ? [`본문 ${plainLength}자 — 최소 2,000자, 목표 3,500자로 확장`] : []),
+        ...(!writing && h2Count < 3 ? [`H2 ${h2Count}개 — 최소 3개로 보완`] : []),
         ...(designForbidden ? ["디자인 채널에서 금지된 컨설팅 주제"] : []),
         ...(internalLabel ? ["제목에 내부 채널 표기"] : []),
         ...(authorityMissingKnowledge ? [`${knowledgeFormatLabel(slot)}에 승인된 원천자료가 사용되지 않음`] : []),
@@ -894,9 +935,9 @@ export async function generateContentWorkItem(
 
 직전 초안은 자동 검증을 통과하지 못했습니다.
 검증 실패 항목: ${structuralIssues.join(", ")}
-같은 주제와 근거를 유지하되 내용을 처음부터 다시 작성하세요. 반복 문장이나 근거 없는 부연으로 분량을 채우지 말고, 판단 기준·적용 순서·예시·주의점을 보강해 공백 제외 약 3,500자로 완성하세요.
+같은 주제와 근거를 유지하되 내용을 처음부터 다시 작성하세요. 반복 문장이나 근거 없는 부연으로 분량을 채우지 말고, ${writing ? "정해진 글 순서를 지켜 완성하세요." : "판단 기준·적용 순서·예시·주의점을 보강해 공백 제외 약 3,500자로 완성하세요."}
 직전 초안:
-${JSON.stringify(generated)}
+${JSON.stringify(draftForRepair)}
 반드시 모든 검증 실패 항목을 고친 완전한 JSON 객체만 반환하세요.`;
         continue;
       }
@@ -949,6 +990,7 @@ ${JSON.stringify(generated)}
     metadata: {
       ...appendStatusChange(successfulMetadata, status, "automation@woolimcompany.kr", generatedAt),
       generated,
+      ...(writing ? { writingPlan: writing } : {}),
       ...(brief ? {
         brief: {
           topicHint: brief.topicHint || null,

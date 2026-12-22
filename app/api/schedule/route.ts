@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
-import { EDITORIAL_SLOTS } from "@/lib/content-ops/config";
+import { loadWritingMode, slotsFor } from "@/lib/content-ops/writing-mode";
 import { authenticatedPartner, contentAdmin } from "@/lib/content-ops/data";
 import type { ContentChannel } from "@/lib/content-ops/types";
 import { emptyPortfolioSlotReason } from "@/lib/content-ops/schedule-slot-state";
@@ -45,7 +45,8 @@ export async function GET(request: Request) {
   const start = new Date(Date.UTC(today.year, today.month - 1, today.day));
   const end = new Date(start);
   end.setUTCDate(end.getUTCDate() + 14);
-  const selectedSlots = EDITORIAL_SLOTS.filter((slot) => !channels.length || channels.includes(slot.channel));
+  const { mode } = await loadWritingMode();
+  const selectedSlots = slotsFor(mode).filter((slot) => !channels.length || channels.includes(slot.channel));
   const planned = Array.from({ length: 14 }, (_, offset) => {
     const date = new Date(start);
     date.setUTCDate(date.getUTCDate() + offset);

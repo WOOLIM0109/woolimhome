@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import TopicTools, { type PlanImageView } from "./TopicTools";
 import { clashingIds, planDifferences } from "@/lib/planner/board";
 import { BLOG_LABELS, REUSE_CHANNELS, dayLabel, mondayOf, monthLabel, reuseLabel, weekLabel } from "@/lib/planner/labels";
 import type { BlogChannel, EditableTopicFields, MonthlyPlan, PlannerKeyword, PlanTopic } from "@/lib/planner/types";
@@ -119,6 +120,7 @@ export default function PlanTable({
   onSubmit,
   onApprove,
   onReturn,
+  live = false,
 }: {
   plan: MonthlyPlan;
   keywords: PlannerKeyword[];
@@ -129,7 +131,23 @@ export default function PlanTable({
   onSubmit: () => void;
   onApprove: () => void;
   onReturn: (note: string) => void;
+  live?: boolean;
 }) {
+  const [images, setImages] = useState<Record<string, PlanImageView[]>>({});
+  const imageTopicKey = live ? [...new Set([...plan.draft, ...plan.approved].map((topic) => topic.id))].sort().join(",") : "";
+  useEffect(() => {
+    if (!imageTopicKey) return;
+    let cancelled = false;
+    void fetch(`/api/admin/planner/images?topicIds=${encodeURIComponent(imageTopicKey)}`, { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : { images: [] }))
+      .then((payload: { images: PlanImageView[] }) => {
+        if (cancelled) return;
+        const grouped: Record<string, PlanImageView[]> = {};
+        for (const image of payload.images || []) (grouped[image.topicId] ||= []).push(image);
+        setImages(grouped);
+      });
+    return () => { cancelled = true; };
+  }, [imageTopicKey]);
   const [filter, setFilter] = useState<BlogChannel | "all">("all");
   const [editingId, setEditingId] = useState<string | null>(null);
   const editable = role === "staff" && plan.stage === "staff";
@@ -229,6 +247,15 @@ export default function PlanTable({
                       </div>
                     )}
                   </div>
+                  {live && !gone && topic.keyword && (
+                    <TopicTools
+                      topicId={topic.id}
+                      materials={topic.materials}
+                      images={images[topic.id] || []}
+                      canTrial
+                      onImages={(id, next) => setImages((current) => ({ ...current, [id]: next }))}
+                    />
+                  )}
                   {editable && editingId === topic.id && !gone && (
                     <TopicEditor
                       topic={topic}
