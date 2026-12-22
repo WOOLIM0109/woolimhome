@@ -7,6 +7,7 @@ import { loadWritingMode, saveWritingMode } from "@/lib/content-ops/writing-mode
 import { GeminiAutomationBlocked, runBudgetedGeminiAutomation } from "@/lib/gemini/automation";
 import { loadTrialPairs, TRIAL_NOTE, TRIAL_PREFIX } from "@/lib/planner/writing-trials";
 import { validTopicId } from "@/lib/planner/images";
+import { loadSearchIntent } from "@/lib/planner/search-intents";
 import type { EditorialSlot } from "@/lib/content-ops/types";
 import type { PlanTopic } from "@/lib/planner/types";
 
@@ -69,9 +70,12 @@ export async function POST(request: Request) {
   if (!topic) return json({ error: "편성표에 없는 칸입니다." }, 404);
   if (!topic.keyword) return json({ error: "포트폴리오 칸은 실제 작업물로 따로 만들어집니다." }, 400);
 
+  // 검색 의도 없이 쓰면 무엇에 답하는 글인지 비교할 수 없습니다. 먼저 정하게 합니다.
+  const intent = await loadSearchIntent(topic.keyword);
+  if (!intent) return json({ error: "먼저 「검색 의도 정하기」를 눌러 이 검색어로 찾는 사람이 궁금한 것을 정해 주세요." }, 409);
   const writing = writingPlanFrom({
     channel: topic.channel, category: topic.category, keyword: topic.keyword,
-    title: topic.title, topicId: topic.id, materials: topic.materials,
+    title: topic.title, topicId: topic.id, materials: topic.materials, intent,
   });
   const scheduleKey = `${TRIAL_PREFIX}${topicId}`;
   const now = new Date();

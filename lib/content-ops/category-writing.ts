@@ -1,5 +1,6 @@
 // 테스트가 이 파일을 그대로 실행합니다. @/ 별칭 대신 상대 경로를 씁니다.
 import type { EditorialSlot } from "./types.ts";
+import { searchIntentPlanningPrompt, type SearchIntent } from "./search-intent.ts";
 
 /**
  * 새 글쓰기 기준 (2026-12-22 대표 확정).
@@ -205,6 +206,8 @@ export type WritingPlan = {
   /** 편성표 칸 id. 편성 없이 카테고리만 정해 쓴 날은 null. */
   topicId: string | null;
   materials: string[];
+  /** 편성 단계에서 정한 검색 의도. 없으면 카테고리 순서만으로 씁니다. */
+  intent?: SearchIntent | null;
 };
 
 export function writingPlanFrom(input: {
@@ -214,6 +217,7 @@ export function writingPlanFrom(input: {
   title?: string | null;
   topicId?: string | null;
   materials?: string[];
+  intent?: SearchIntent | null;
 }): WritingPlan {
   return {
     version: WRITING_VERSION,
@@ -223,6 +227,7 @@ export function writingPlanFrom(input: {
     title: input.title || null,
     topicId: input.topicId || null,
     materials: input.materials || [],
+    ...(input.intent ? { intent: input.intent } : {}),
   };
 }
 
@@ -243,5 +248,5 @@ export function writingPlanningRules(plan: WritingPlan) {
 ${plan.keyword ? `- 검색어: ${plan.keyword}. 후보 5개 모두 이 검색어로 찾는 사람이 궁금해하는 질문 하나씩에 답한다.` : "- 이 카테고리에서 사람들이 실제로 검색하는 질문 하나를 골라 답한다."}
 ${plan.title ? `- 편성표 가제: ${plan.title}. 후보 하나는 이 가제 그대로 잡는다.` : ""}
 - 이 카테고리를 벗어난 주제는 후보로 만들지 않는다.
-- 지원사업을 여러 개 모은 종합 안내는 만들지 않는다.`;
+- 지원사업을 여러 개 모은 종합 안내는 만들지 않는다.${plan.intent ? searchIntentPlanningPrompt(plan.intent) : ""}`;
 }

@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import TopicTools, { type PlanImageView } from "./TopicTools";
+import IntentBox from "./IntentBox";
+import type { SearchIntent } from "@/lib/content-ops/search-intent";
 import { clashingIds, planDifferences } from "@/lib/planner/board";
 import { BLOG_LABELS, REUSE_CHANNELS, dayLabel, mondayOf, monthLabel, reuseLabel, weekLabel } from "@/lib/planner/labels";
 import type { BlogChannel, EditableTopicFields, MonthlyPlan, PlannerKeyword, PlanTopic } from "@/lib/planner/types";
@@ -148,6 +150,17 @@ export default function PlanTable({
       });
     return () => { cancelled = true; };
   }, [imageTopicKey]);
+  const [intents, setIntents] = useState<Record<string, SearchIntent>>({});
+  const intentKey = live ? [...new Set([...plan.draft, ...plan.approved].map((topic) => topic.keyword).filter(Boolean) as string[])]
+    .map((keyword) => keyword.replace(/\s/g, "")).sort().join(",") : "";
+  useEffect(() => {
+    if (!intentKey) return;
+    let cancelled = false;
+    void fetch(`/api/admin/planner/intent?keywords=${encodeURIComponent(intentKey)}`, { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : { intents: {} }))
+      .then((payload: { intents: Record<string, SearchIntent> }) => { if (!cancelled) setIntents(payload.intents || {}); });
+    return () => { cancelled = true; };
+  }, [intentKey]);
   const [filter, setFilter] = useState<BlogChannel | "all">("all");
   const [editingId, setEditingId] = useState<string | null>(null);
   const editable = role === "staff" && plan.stage === "staff";
@@ -247,6 +260,16 @@ export default function PlanTable({
                       </div>
                     )}
                   </div>
+                  {live && !gone && topic.keyword && (
+                    <IntentBox
+                      keyword={topic.keyword}
+                      channel={topic.channel}
+                      category={topic.category}
+                      title={topic.title}
+                      intent={intents[topic.keyword.replace(/\s/g, "")] || null}
+                      onIntent={(keyword, next) => setIntents((current) => ({ ...current, [keyword.replace(/\s/g, "")]: next }))}
+                    />
+                  )}
                   {live && !gone && topic.keyword && (
                     <TopicTools
                       topicId={topic.id}
