@@ -63,7 +63,11 @@ function object(value: unknown): Row | null { return value && typeof value === "
 export function requirementsDto(value: unknown) {
   const row = object(value); if (!row) return null;
   const result: Row = {};
-  for (const key of ["regions", "target_types", "industries_included", "industries_excluded", "required_certifications"]) result[key] = strings(row[key]);
+  // 분야 축(2026-11-03)과 중복·명의 제한은 뽑아 두고도 이 DTO 에 없어서 밖으로 나가지
+  // 않았다. 분야가 적힌 공고가 0건으로 보이던 자리다 (12-22 실측, 공고 1,359건 전부).
+  for (const key of ["regions", "target_types", "support_fields", "industries_included", "industries_excluded",
+    "exclusion_rules", "required_certifications"]) result[key] = strings(row[key]);
+  result.support_field_required = typeof row.support_field_required === "boolean" ? row.support_field_required : null;
   for (const key of ["support_amount_text", "self_pay_text", "deadline_at", "contact"]) result[key] = typeof row[key] === "string" ? row[key] : null;
   for (const [key, keys] of Object.entries({ business_age: ["min_years", "max_years", "basis", "as_of"],
     size: ["max_employees", "max_revenue_krw", "text"], evaluation: ["method", "criteria_text"] })) {
