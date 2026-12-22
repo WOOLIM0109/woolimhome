@@ -8,6 +8,7 @@ import { GeminiAutomationBlocked, runBudgetedGeminiAutomation } from "@/lib/gemi
 import { loadTrialPairs, TRIAL_NOTE, TRIAL_PREFIX } from "@/lib/planner/writing-trials";
 import { validTopicId } from "@/lib/planner/images";
 import { loadSearchIntent } from "@/lib/planner/search-intents";
+import { PortfolioTrialError, writePortfolioTrial } from "@/lib/planner/portfolio-trial";
 import type { EditorialSlot } from "@/lib/content-ops/types";
 import type { PlanTopic } from "@/lib/planner/types";
 
@@ -55,6 +56,17 @@ export async function POST(request: Request) {
       actor: user.email, action: input.mode === "new" ? "writing_switch_new" : "writing_switch_old",
     });
     return json(await state(owner));
+  }
+
+  if (input?.action === "portfolioTrial") {
+    try {
+      await writePortfolioTrial(user.email);
+      return json(await state(owner));
+    } catch (trialError) {
+      const status = trialError instanceof PortfolioTrialError ? trialError.status : 500;
+      const message = trialError instanceof Error ? trialError.message : "시험 글을 쓰지 못했습니다.";
+      return json({ ...await state(owner), error: message }, status);
+    }
   }
 
   if (input?.action !== "trial" || !validTopicId(input.topicId)) {

@@ -10,6 +10,7 @@ import {
   type SearchIntent,
 } from "@/lib/content-ops/search-intent";
 import { koreaToday } from "./store";
+import { PORTFOLIO_KEYWORDS } from "@/lib/content-ops/portfolio-writing-rules";
 import type { PlanTopic } from "./types";
 
 /**
@@ -127,15 +128,29 @@ export async function fillUpcomingSearchIntents(options: { days?: number; max?: 
   const topics = (data || []).flatMap((row) => (Array.isArray(row.approved) ? row.approved as PlanTopic[] : []))
     .filter((topic) => topic.keyword && topic.date >= today && topic.date <= last)
     .sort((a, b) => a.date.localeCompare(b.date));
-  const known = await loadSearchIntents(topics.map((topic) => topic.keyword as string));
-  const missing = topics.filter((topic) => !known[normalizeKeyword(topic.keyword as string)]);
+  // 포트폴리오 글은 편성 칸이 없어 검색어를 작업물 종류로 고릅니다. 그 검색어들도 미리 채워 둡니다.
+  const portfolioTopics = PORTFOLIO_KEYWORDS.map((keyword) => ({
+    keyword, channel: "naver_design", category: "포트폴리오", title: null as string | null,
+  }));
+  const candidates = [
+    ...topics.map((topic) => ({ keyword: topic.keyword as string, channel: topic.channel, category: topic.category, title: topic.title as string | null })),
+    ...portfolioTopics,
+  ];
+  const known = await loadSearchIntents(candidates.map((topic) => topic.keyword));
+  const seen = new Set<string>();
+  const missing = candidates.filter((topic) => {
+    const key = normalizeKeyword(topic.keyword);
+    if (known[key] || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   const filled: string[] = [];
   for (const topic of missing.slice(0, options.max ?? 1)) {
     await analyzeSearchIntent({
-      keyword: topic.keyword as string, channel: topic.channel, category: topic.category,
+      keyword: topic.keyword, channel: topic.channel, category: topic.category,
       title: topic.title, actor: "automation@woolimcompany.kr",
     });
-    filled.push(topic.keyword as string);
+    filled.push(topic.keyword);
   }
   return { filled, remaining: Math.max(0, missing.length - filled.length) };
 }
