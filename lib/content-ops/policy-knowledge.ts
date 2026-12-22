@@ -6,12 +6,27 @@ import type { WritingPlan } from "./category-writing";
 /** 지식파일에서 이 글에 넘기는 최대 글자 수. 전부 넘기면 비용만 들고 모델이 엉뚱한 사업을 섞습니다. */
 const FACT_EXCERPT_LIMIT = 5_000;
 
-function searchTerms(plan: WritingPlan) {
-  const raw = [plan.keyword, ...(plan.title || "").split(/[\s,·]+/)]
-    .filter((value): value is string => Boolean(value))
-    .map((value) => value.replace(/\s/g, ""))
-    .filter((value) => value.length >= 3);
-  return [...new Set(raw)];
+/*
+ * 검색어로만 고릅니다. 예전에는 제목 낱말까지 넣어 「사업계획서 작성법」 글에
+ * 창업 예산 숫자가 딸려 들어갔습니다(2026-12-22 시험 글). 독자가 물은 것과
+ * 상관없는 숫자는 글을 흐리고, 틀리면 책임만 늘어납니다.
+ */
+export function searchTerms(plan: Pick<WritingPlan, "keyword">) {
+  const keyword = (plan.keyword || "").replace(/\s/g, "");
+  return keyword.length >= 2 ? [keyword] : [];
+}
+
+/** 제도 변화 중 이 검색어를 직접 다루는 것만 고릅니다. */
+export function relevantChanges<T extends { title: string; detail: string; suggestion?: { keyword: string } }>(
+  changes: T[],
+  terms: string[],
+) {
+  if (!terms.length) return [];
+  return changes.filter((item) => {
+    const flat = `${item.title}${item.detail}${item.suggestion?.keyword || ""}`.replace(/\s/g, "");
+    const suggested = (item.suggestion?.keyword || "").replace(/\s/g, "");
+    return terms.some((term) => flat.includes(term) || (suggested.length >= 2 && term.includes(suggested)));
+  });
 }
 
 /** 검색어가 나오는 문단만 골라 냅니다. */
@@ -44,8 +59,9 @@ export async function policyKnowledgePrompt(plan: WritingPlan) {
   if (error || !data?.length) return "";
   const facts = data.find((row) => row.kind === "policy_facts");
   const changesRow = data.find((row) => row.kind === "policy_changes");
-  const changes = changesRow ? parsePolicyChanges(changesRow.body) || [] : [];
-  const excerpt = facts ? factExcerpt(facts.body, searchTerms(plan)) : "";
+  const terms = searchTerms(plan);
+  const changes = relevantChanges(changesRow ? parsePolicyChanges(changesRow.body) || [] : [], terms);
+  const excerpt = facts ? factExcerpt(facts.body, terms) : "";
   if (!excerpt && !changes.length) return "";
   return `
 [울림 정책 소식지 자료 — 확인 정도를 지켜서 쓴다]
@@ -53,6 +69,7 @@ export async function policyKnowledgePrompt(plan: WritingPlan) {
 - 「보도 기준」은 「보도에 따르면」처럼 확정이 아님을 밝히고 쓴다.
 - 「미확인」은 본문에 쓰지 않는다.
 - 이 자료에 없는 금액·마감·자격은 조사 결과에서 확인된 것만 쓴다.
+- 독자의 질문에 답하는 데 필요할 때만 쓴다. 예산 규모 같은 숫자를 분위기를 띄우려고 끼워 넣지 않는다.
 ${changes.length ? `제도 변화 (${changesRow?.as_of} 기준):\n${changes.map((item) => `- [${POLICY_STATUS_LABELS[item.status]}] ${item.title}: ${item.detail} / 쓰는 법: ${item.writing}`).join("\n")}` : ""}
 ${excerpt ? `지식파일 발췌 (${facts?.as_of} 기준, 안의 표기가 확인 정도다):\n${excerpt}` : ""}`;
 }
