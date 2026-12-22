@@ -132,6 +132,29 @@ export async function processNextPortfolioDownload(candidateId?: string) {
       throw new Error("현재 PC 직접 다운로드는 NAVER WORKS 공용 폴더 원본만 지원합니다.");
     }
 
+    /*
+     * 그 사이 취소됐으면 아무것도 되살리지 않습니다.
+     *
+     * 이 단계는 제작을 누른 직후에 돌기 때문에, 바로 취소하면 취소와 겹칩니다.
+     * 예전에는 확인 없이 작업 상태를 「조사 중」으로 덮어써서 취소한 작업이
+     * 진행 중처럼 살아났고, 그 하나가 포트폴리오 회차를 막았습니다(2026-12-21).
+     */
+    const { data: workItem, error: workItemError } = await admin.from("content_work_items")
+      .select("metadata")
+      .eq("id", job.work_item_id)
+      .maybeSingle();
+    if (workItemError) throw new Error(workItemError.message);
+    const workMetadata = workItem?.metadata && typeof workItem.metadata === "object"
+      ? workItem.metadata as Record<string, unknown>
+      : {};
+    if (!workItem || workMetadata.cancelRequested === true) {
+      return {
+        candidateId: job.candidate_id,
+        workItemId: job.work_item_id,
+        status: "cancelled" as const,
+      };
+    }
+
     const completedAt = new Date().toISOString();
     const results = await Promise.all([
       admin.from("content_jobs").update({
