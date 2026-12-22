@@ -3,48 +3,10 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import {
-  Bell,
-  Bot,
-  BriefcaseBusiness,
-  CalendarCheck,
-  CalendarDays,
-  FileCheck2,
-  Home,
-  LayoutDashboard,
-  LogOut,
-  MessageSquareText,
-  Newspaper,
-  Palette,
-  ShieldCheck,
-  Trash2,
-  BookOpen,} from "lucide-react";
+import { LogOut } from "lucide-react";
+import AdminNav from "@/components/admin/AdminNav";
 import { useAuth } from "@/hooks/useAuth";
 import { useAccess } from "@/hooks/useAccess";
-
-const NAV_ITEMS = [
-  { href: "/admin", label: "전체 현황", icon: LayoutDashboard },
-  { href: "/admin/columns", label: "홈페이지 칼럼", icon: Newspaper },
-  // 세 채널이 함께 쓰는 자료실입니다. 칼럼 하위에 두면 칼럼 전용처럼 보입니다.
-  { href: "/admin/knowledge", label: "노하우 자료실", icon: BookOpen },
-  { href: "/admin/bot-traffic", label: "봇 트래픽", icon: Bot },
-  { href: "/admin/naver-consulting", label: "컨설팅 블로그", icon: Home },
-  { href: "/admin/naver-design", label: "디자인 블로그", icon: Palette },
-  { href: "/admin/reviews", label: "검토 요청", icon: FileCheck2 },
-  { href: "/admin/planner", label: "콘텐츠 편성", icon: CalendarCheck },
-  { href: "/admin/schedule", label: "발행 일정", icon: CalendarDays },
-  { href: "/admin/sources", label: "주제·자료 수집", icon: Bell },
-  { href: "/admin/editorial-maintenance", label: "AI 비용 보호", icon: ShieldCheck },
-  { href: "/admin/retention", label: "데이터 정리", icon: Trash2 },
-  { href: "/admin/openchat", label: "오픈채팅 자동배포", icon: MessageSquareText },
-  { href: "/admin/program-review", label: "공고 검토", icon: FileCheck2 },
-  { href: "/partner", label: "외주 포스팅 작업실", icon: BriefcaseBusiness },
-];
-
-function isActive(pathname: string, href: string) {
-  if (href === "/admin") return pathname === href;
-  return pathname.startsWith(href);
-}
 
 export default function AdminPortal({
   children,
@@ -134,25 +96,7 @@ export default function AdminPortal({
               <span className="mt-1 block truncate text-[11px] text-[var(--muted)]">{user.email}</span>
             </span>
           </div>
-          <nav className="flex gap-0 overflow-x-auto border-t border-[var(--line)] px-0 lg:block lg:overflow-visible">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = isActive(pathname, item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`flex shrink-0 items-center gap-3 border-l-[3px] px-4 py-3 text-sm font-semibold transition-colors lg:border-b lg:border-b-[#f0f0f0] ${
-                    active
-                      ? "border-l-[#eb6826] bg-[#fdf3ec] text-[#eb6826]"
-                      : "border-l-transparent text-[#404040] hover:bg-[#fafafa] hover:text-[#eb6826]"
-                  }`}
-                >
-                  <Icon size={17} strokeWidth={1.8} /> {item.label}
-                </Link>
-              );
-            })}
-          </nav>
+          <AdminNav pathname={pathname} />
           <div className="hidden px-4 pt-4 lg:block">
             <button
               onClick={() => void signOut()}
