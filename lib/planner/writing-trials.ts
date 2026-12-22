@@ -41,7 +41,7 @@ type Row = {
   schedule_key: string | null;
   review_note: string | null;
   created_at: string;
-  metadata: { generated?: GeneratedContent; writingPlan?: { category?: string; topicId?: string; intent?: { question?: string } | null } } | null;
+  metadata: { generated?: GeneratedContent; portfolioSourceId?: string; writingPlan?: { category?: string; topicId?: string; intent?: { question?: string } | null } } | null;
 };
 
 function postFrom(row: Row): TrialPost | null {
@@ -75,6 +75,19 @@ export async function loadTrialPairs(): Promise<TrialPair[]> {
   ]);
   const error = trials.error || recent.error;
   if (error) throw new Error(error.message);
+  // 포트폴리오 시험 글은 같은 작업물로 예전 기준으로 쓴 원래 글과 견줍니다.
+  const sourceIds = ((trials.data || []) as Row[])
+    .map((row) => row.metadata?.portfolioSourceId).filter((id): id is string => Boolean(id));
+  const sources = new Map<string, TrialPost>();
+  if (sourceIds.length) {
+    const { data, error: sourceError } = await db.from("content_work_items")
+      .select("id,title,channel,status,schedule_key,review_note,created_at,metadata").in("id", sourceIds);
+    if (sourceError) throw new Error(sourceError.message);
+    for (const row of (data || []) as Row[]) {
+      const post = postFrom(row);
+      if (post) sources.set(row.id, post);
+    }
+  }
   const current = new Map<string, TrialPost>();
   for (const row of (recent.data || []) as Row[]) {
     if (current.has(row.channel) || row.metadata?.generated?.writingVersion === 2) continue;
@@ -90,6 +103,6 @@ export async function loadTrialPairs(): Promise<TrialPair[]> {
     error: row.status === "creating" ? null
       : (row.metadata?.generated ? null : row.review_note),
     trial: postFrom(row),
-    current: current.get(row.channel) || null,
+    current: (row.metadata?.portfolioSourceId ? sources.get(row.metadata.portfolioSourceId) : current.get(row.channel)) || null,
   }));
 }
