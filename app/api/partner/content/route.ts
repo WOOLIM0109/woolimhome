@@ -1,3 +1,4 @@
+import { listPlanImages } from "@/lib/planner/images";
 import { NextResponse } from "next/server";
 import { authenticatedPartner, contentAdmin } from "@/lib/content-ops/data";
 import {
@@ -64,6 +65,8 @@ type WorkItemRow = {
     };
     // 보존 정책이 발행 완료 원고의 본문을 비운 시각.
     bodyPurgedAt?: string;
+    // 편성표에서 나온 글이면 그 칸 id. 직원이 올린 이미지를 찾는 데 씁니다.
+    writingPlan?: { topicId?: string | null };
   } | null;
   content_review_assets: ReviewAsset[] | null;
 };
@@ -103,7 +106,7 @@ export async function GET(request: Request) {
 
   // 노출 판단은 lib/partner-portal 한 곳에서만 합니다.
   // 관리자 화면이 같은 함수로 사유를 보여 주므로, 여기서 조용히 빠지는 작업이 없습니다.
-  const items = visibleItems
+  const mapped = visibleItems
     .map((item) => {
       const hasLegacyDuplicateUrl = item.metadata?.publicationValidation?.duplicateLegacyUrl === true;
       const forceApprovalMemo = item.metadata?.partnerHandoff?.forceApproved === true
@@ -158,8 +161,21 @@ export async function GET(request: Request) {
             downloadUrl: partnerAssetUrl(asset.id, true),
           };
         }),
+        planTopicId: typeof item.metadata?.writingPlan?.topicId === "string" ? item.metadata.writingPlan.topicId : null,
       };
     });
+
+  /*
+   * 편성 칸에 직원이 올린 이미지를 붙입니다. 글을 쓰는 AI는 이미지를 만들지 않아서,
+   * 실제 작업 화면은 이렇게 사람이 올린 것만 들어갑니다. 못 읽어도 글은 보여 줍니다.
+   */
+  const topicIds = [...new Set(mapped.flatMap((item) => (item.planTopicId ? [item.planTopicId] : [])))];
+  const planImages = topicIds.length ? await listPlanImages(topicIds).catch(() => []) : [];
+  const items = mapped.map(({ planTopicId, ...item }) => ({
+    ...item,
+    planImages: planImages.filter((image) => image.topicId === planTopicId)
+      .map((image) => ({ id: image.id, fileName: image.fileName, url: image.url })),
+  }));
 
   const channels = PARTNER_CHANNELS.map((channel) => {
     const account = expectedNaverAccount(channel);

@@ -20,6 +20,20 @@ export const FRIENDLY_EDITORIAL_STYLE_RULES = `
 - FAQ 답변 하나는 공백 제외 180자를 넘기지 않는다.
 `;
 
+/**
+ * 새 글쓰기 기준(2026-12-22)의 문체 규칙.
+ *
+ * 위 규칙에서 「최소 횟수」를 뺀 것입니다. 질문·느낌표·숫자 목록을 몇 번 이상
+ * 넣으라고 하면 모델이 필요 없는 곳에도 끼워 넣어 글이 들뜹니다.
+ */
+export const NEW_EDITORIAL_STYLE_RULES = FRIENDLY_EDITORIAL_STYLE_RULES
+  .split("\n")
+  .filter((line) => !line.includes("숫자를 앞세운 목록 문단을 최소")
+    && !line.includes("규칙에 적힌 횟수는 권고가 아니라 최소 기준")
+    && !line.includes("느낌표는 1~4회"))
+  .concat("- 느낌표와 독자에게 묻는 질문은 꼭 필요할 때만 쓴다. 각각 4회를 넘기지 않는다. 이모지는 쓰지 않는다.")
+  .join("\n");
+
 const FAQ_PREFIX = /^\s*(?:<strong>\s*)?[QA]\s*[.．:：]\s*(?:<\/strong>\s*)?/i;
 
 export function stripFaqPrefix(value: string) {
@@ -142,7 +156,7 @@ export function friendlyStyleIssues(
    * 질문·느낌표·숫자 목록을 실제로 썼는지도 확인할지 여부.
    * 글로 읽히는 원고에만 적용하고, 이미지 중심인 포트폴리오에는 적용하지 않습니다.
    */
-  options: { requireLiveliness?: boolean } = {},
+  options: { requireLiveliness?: boolean; minimumEmphasis?: boolean } = {},
 ) {
   const paragraphCount = (bodyHtml.match(/<p[\s>]/gi) || []).length;
   const strongCount = (bodyHtml.match(/<strong[\s>]/gi) || []).length;
@@ -194,7 +208,9 @@ export function friendlyStyleIssues(
     return total + matches.length;
   }, 0);
   const issues: string[] = [];
-  if (strongCount < Math.min(5, Math.max(3, Math.floor(paragraphCount / 3)))) {
+  // 새 글쓰기 기준(2026-12-22)은 볼드 최소 횟수를 없앴습니다. 많은 쪽만 막습니다.
+  if (options.minimumEmphasis !== false
+    && strongCount < Math.min(5, Math.max(3, Math.floor(paragraphCount / 3)))) {
     issues.push("본문 핵심어 볼드가 부족합니다.");
   }
   if (paragraphCount && strongCount > paragraphCount * 2) {

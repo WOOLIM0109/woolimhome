@@ -6,7 +6,7 @@ import type { EditableTopicFields, MonthlyPlan, PlannerKeyword, WeeklyBoard } fr
 import PlanTable from "./PlanTable";
 import WeeklyProposals, { type PlannerRole } from "./WeeklyProposals";
 
-type Tab = "proposals" | "plan";
+type Tab = "proposals" | "plan" | "writing";
 
 export type PlannerHandlers = {
   onToggle: (id: string) => void;
@@ -31,6 +31,8 @@ export default function PlannerView({
   handlers,
   emptyBoard,
   emptyPlan,
+  live = false,
+  writingPanel,
 }: {
   role: PlannerRole;
   board: WeeklyBoard | null;
@@ -39,6 +41,10 @@ export default function PlannerView({
   handlers: PlannerHandlers;
   emptyBoard?: React.ReactNode;
   emptyPlan?: React.ReactNode;
+  /** 실제 화면에서만 켭니다. 이미지 올리기와 시험 글은 저장소가 있어야 합니다. */
+  live?: boolean;
+  /** 「글쓰기 기준」 탭 내용. 없으면 탭을 보이지 않습니다. */
+  writingPanel?: React.ReactNode;
 }) {
   const [tab, setTab] = useState<Tab>(board ? "proposals" : "plan");
   const waiting = { proposals: board?.stage === "owner", plan: plan?.stage === "owner" };
@@ -46,7 +52,7 @@ export default function PlannerView({
   return (
     <>
       <div className="mt-6 flex gap-6 border-b border-[#262626]" role="tablist">
-        {([["proposals", "이번 주 제안"], ["plan", "발행 일정"]] as const).map(([value, label]) => (
+        {([["proposals", "이번 주 제안"], ["plan", "발행 일정"], ...(writingPanel ? [["writing", "글쓰기 기준"]] as const : [])] as const).map(([value, label]) => (
           <button
             key={value}
             type="button"
@@ -55,11 +61,11 @@ export default function PlannerView({
             className={`-mb-px border-b-[3px] pb-3 text-[17px] font-bold ${tab === value ? "border-[#eb6826] text-[#eb6826]" : "border-transparent text-[#404040]"}`}
             onClick={() => setTab(value)}
           >
-            {label}{role === "owner" && waiting[value] && <span className="ml-2 bg-[#eb6826] px-2 py-0.5 text-xs text-white">승인 대기</span>}
+            {label}{role === "owner" && value !== "writing" && waiting[value] && <span className="ml-2 bg-[#eb6826] px-2 py-0.5 text-xs text-white">승인 대기</span>}
           </button>
         ))}
       </div>
-      {tab === "proposals" ? (board ? (
+      {tab === "writing" ? writingPanel : tab === "proposals" ? (board ? (
         <>
           <p className="mt-6 text-sm text-[var(--muted)]">{weekLabel(board.weekStart)}</p>
           <WeeklyProposals
@@ -85,6 +91,7 @@ export default function PlannerView({
           onSubmit={handlers.onSubmitPlan}
           onApprove={handlers.onApprovePlan}
           onReturn={handlers.onReturnPlan}
+          live={live}
         />
       ) : emptyPlan)}
     </>

@@ -6,6 +6,8 @@ export type GeneratedContent = {
   tags: string[];
   sourceUrls: string[];
   usedKnowledgeIds: string[];
+  /** 2 면 새 글쓰기 기준(2026-12-22)으로 쓴 글. 검사 기준이 달라집니다. */
+  writingVersion?: number;
 };
 
 export const GENERATED_CONTENT_SCHEMA = {

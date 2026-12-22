@@ -4,6 +4,8 @@ type PublicationDraft = {
   bodyHtml?: unknown;
   faq?: unknown;
   sourceUrls?: unknown;
+  /** 2 면 2026-12-22 확정한 새 글쓰기 기준으로 쓴 글입니다. */
+  writingVersion?: unknown;
 };
 
 export function editorialPublicationIssues(
@@ -19,6 +21,16 @@ export function editorialPublicationIssues(
     ))
     : [];
   // 포트폴리오 본문도 같은 규칙을 적용합니다.
+  /*
+   * 새 기준 글은 FAQ 개수·볼드·질문·느낌표·숫자 목록의 최소 기준이 없습니다.
+   * 분량과 형식을 채우려고 같은 말을 되풀이하던 것을 없애려는 것입니다.
+   * 상투어, 100자 넘는 문장, FAQ 답변 길이는 그대로 봅니다.
+   */
+  if (generated.writingVersion === 2) {
+    const relaxed = friendlyStyleIssues(generated.bodyHtml, faq, { minimumEmphasis: false });
+    if (faq.length > 4) relaxed.push("FAQ는 4개 이하로 구성하세요.");
+    return [...new Set(relaxed)];
+  }
   const issues = friendlyStyleIssues(generated.bodyHtml, faq, { requireLiveliness: true });
   if (faq.length < 3 || faq.length > 4) {
     issues.push("FAQ는 3~4개로 구성하세요.");

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { monthLabel } from "@/lib/planner/labels";
 import type { PlannerState } from "@/lib/planner/store";
+import WritingPanel from "./WritingPanel";
 import PlannerView from "./PlannerView";
 import RoleSwitch from "./RoleSwitch";
 import type { PlannerRole } from "./WeeklyProposals";
@@ -98,7 +99,7 @@ export default function PlannerWorkspace() {
         {state.owner && <RoleSwitch role={shownRole} onChange={setRole} />}
       </div>
       <p className="mt-5 bg-[#f7f7f7] p-4 text-sm leading-6">
-        <b>준비 중</b> 여기서 승인한 편성은 아직 자동 글쓰기에 쓰이지 않습니다. 지금 나가는 글은 「발행 일정」 메뉴에서 봅니다.
+        <b>글쓰기 연결</b> 「글쓰기 기준」 탭에서 대표님이 새 기준으로 바꾸면, 승인된 편성 주제로 자동 글을 씁니다. 바꾸기 전에는 지금 방식대로 나갑니다.
         <span className="mt-1 block text-[var(--muted)]">소식지 자료: {state.knowledgeAsOf ? `${state.knowledgeAsOf} 기준` : "아직 올라오지 않았습니다"}</span>
       </p>
       {alert}
@@ -108,6 +109,8 @@ export default function PlannerWorkspace() {
         board={state.board}
         plan={state.plan}
         keywords={state.keywords}
+        live
+        writingPanel={<WritingPanel />}
         handlers={{
           onToggle: (id) => act("toggle-pick", { id }),
           onOpinion: (opinion) => act("save-opinion", { opinion }),

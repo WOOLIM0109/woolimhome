@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { EDITORIAL_SLOTS } from "@/lib/content-ops/config";
+import { loadWritingMode, slotByKey, slotsFor, writingPlanForSlot } from "@/lib/content-ops/writing-mode";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { prepareNextPortfolioCandidate } from "@/lib/naver-works/portfolio-pipeline";
 import { syncNaverWorksDrive } from "@/lib/naver-works/drive-sync";
@@ -184,7 +184,9 @@ export async function GET(request: Request) {
   // Keep deterministic scheduling and portfolio preparation alive. Only the
   // prose generation/rewrite stages are forbidden in the background.
   const currentKoreaDate = new Date(`${kst.date}T00:00:00Z`);
-  const due = EDITORIAL_SLOTS
+  // 대표가 새 글쓰기 기준을 켜면 요일표도 새 표(컨설팅 월·수·목·금, 디자인 화·수·목)로 바뀝니다.
+  const { mode: writingMode } = await loadWritingMode();
+  const due = slotsFor(writingMode)
     .filter((slot) => slot.weekday === kst.weekday && slot.hour <= kst.hour)
     .filter((slot) => slot.key !== "home-sat" || isoWeek(currentKoreaDate) % 2 === 0);
   const scheduled: unknown[] = [];
@@ -282,6 +284,9 @@ export async function GET(request: Request) {
     const title = slot.channel === "naver_design"
       ? `${slot.label} 제작 후보 · ${kst.date}`
       : `${slot.label} 주제 조사 · ${kst.date}`;
+    // 새 기준이면 그날 승인된 편성 칸(없으면 요일 카테고리)을 주문으로 남깁니다.
+    // 작업 항목에 적어 두어야 밀려서 나중에 쓰거나 다시 시도해도 같은 주제로 씁니다.
+    const writingPlan = writingMode === "new" ? await writingPlanForSlot(slot, kst.date) : null;
     const { data, error } = await admin.from("content_work_items").upsert({
       channel: slot.channel,
       format: slot.format,
@@ -292,7 +297,7 @@ export async function GET(request: Request) {
       schedule_key: scheduleKey,
       created_by: "automation@woolimcompany.kr",
       metadata: appendStatusChange(
-        { slotKey: slot.key, automated: true, awaitingAiConfirmation: true },
+        { slotKey: slot.key, automated: true, awaitingAiConfirmation: true, ...(writingPlan ? { writingPlan } : {}) },
         "topic_candidate",
         "automation@woolimcompany.kr",
         scheduledAt,
@@ -348,7 +353,7 @@ export async function GET(request: Request) {
       const metadata = (item.metadata || {}) as Record<string, unknown>;
       const attempts = Number(metadata.autoGenerationAttempts || 0);
       if (attempts >= AUTO_GENERATION_MAX_ATTEMPTS) continue;
-      const configured = EDITORIAL_SLOTS.find((slot) => slot.key === metadata.slotKey);
+      const configured = slotByKey(metadata.slotKey, writingMode);
       const scheduledDate = item.scheduled_at ? new Date(item.scheduled_at) : now;
       const slot: EditorialSlot = configured || {
         key: item.schedule_key as string,

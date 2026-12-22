@@ -41,6 +41,8 @@ type PartnerItem = {
   tags: string[];
   sourceUrls: string[];
   sourceNote: string | null;
+  /** 편성 때 직원이 올린 이미지. 링크는 한 시간 동안 열립니다. */
+  planImages?: { id: string; fileName: string; url: string }[];
   assets: {
     id: string;
     type: "thumbnail" | "body_image" | "article_preview";
@@ -646,6 +648,30 @@ export default function PartnerQueue({ onUnauthorized }: { onUnauthorized: () =>
                                 href={asset.downloadUrl}
                                 download
                                 className="inline-flex items-center gap-1 text-xs font-bold text-[var(--primary)]"
+                              >
+                                <Download size={13} /> 저장
+                              </a>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {(item.planImages?.length ?? 0) > 0 && (
+                    <section className="mt-5 rounded-2xl border border-[var(--line)] p-4 sm:p-5">
+                      <h4 className="text-sm font-bold">글에 넣을 이미지 (울림 직원이 올림)</h4>
+                      <p className="mt-1 text-xs text-[var(--muted)]">글 흐름에 맞는 곳에 넣어 주세요. 본문에 자리 표시는 없습니다.</p>
+                      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        {item.planImages!.map((image) => (
+                          <div key={image.id} className="overflow-hidden rounded-2xl border border-[var(--line)]">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={image.url} alt={image.fileName} className="aspect-[4/3] w-full bg-stone-100 object-contain" />
+                            <div className="flex items-center justify-between gap-3 p-3">
+                              <span className="truncate text-xs font-bold">{image.fileName}</span>
+                              <a
+                                href={`${image.url}&download=${encodeURIComponent(image.fileName)}`}
+                                className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-[var(--primary)]"
                               >
                                 <Download size={13} /> 저장
                               </a>
