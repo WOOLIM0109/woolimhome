@@ -3,6 +3,7 @@ import { EDITORIAL_SLOTS } from "./config";
 import { defaultCategoryFor, NEW_BLOG_SLOTS, writingPlanFrom, type WritingPlan } from "./category-writing";
 import type { EditorialSlot } from "./types";
 import type { PlanTopic } from "@/lib/planner/types";
+import { loadSearchIntent } from "@/lib/planner/search-intents";
 
 export type WritingMode = "old" | "new";
 
@@ -54,6 +55,8 @@ export async function writingPlanForSlot(slot: EditorialSlot, date: string): Pro
     return writingPlanFrom({
       channel: topic.channel, category: topic.category, keyword: topic.keyword,
       title: topic.title, topicId: topic.id, materials: topic.materials,
+      // 의도를 못 읽어도 글은 씁니다. 카테고리 순서만으로 쓰게 됩니다.
+      intent: await loadSearchIntent(topic.keyword).catch(() => null),
     });
   }
   const configured = NEW_BLOG_SLOTS.find((item) => item.key === slot.key);

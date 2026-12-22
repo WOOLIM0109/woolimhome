@@ -65,6 +65,7 @@ import {
   type WritingPlan,
 } from "./category-writing";
 import { policyKnowledgePrompt } from "./policy-knowledge";
+import { searchIntentWritingPrompt } from "./search-intent";
 import {
   KNOWLEDGE_POOL_LIMIT,
   selectRotatingKnowledge,
@@ -247,6 +248,7 @@ ${softVoiceRules}
 ${revisionRules}
 ${briefWritingRules(brief ?? null)}
 ${writing ? writingRulesPrompt({ key: writing.plan.ruleKey, category: writing.plan.category, keyword: writing.plan.keyword, title: writing.plan.title }) : ""}
+${writing?.plan.intent ? searchIntentWritingPrompt(writing.plan.intent) : ""}
 ${writing?.policy || ""}
 ${writing ? NEW_STYLE_RULES : FRIENDLY_EDITORIAL_STYLE_RULES}
 

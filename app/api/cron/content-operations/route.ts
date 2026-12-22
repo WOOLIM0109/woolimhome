@@ -21,6 +21,10 @@ import { GENERATION_BUDGET_MS, isDeadlineError } from "@/lib/content-ops/deadlin
 import { sweepStuckWorkItems } from "@/lib/content-ops/stuck-items";
 import { notifyEmptyPortfolioSlot, notifyStalledPortfolios } from "@/lib/content-ops/portfolio-stall-notice";
 import { appendStatusChange } from "@/lib/content-ops/status-history";
+import { fillUpcomingSearchIntents } from "@/lib/planner/search-intents";
+
+/** 검색 의도를 채우는 시각(한국 시간). 글 쓰는 9·10시와 겹치지 않게 새벽에 둡니다. */
+const SEARCH_INTENT_HOURS = { from: 1, to: 6 } as const;
 
 /**
  * 예약 일정에 맞춰 원고까지 자동으로 만들지 여부.
@@ -177,6 +181,24 @@ export async function GET(request: Request) {
         stage: "naver_works_sync",
         status: "failed",
         error: error instanceof Error ? error.message : "드라이브 동기화 실패",
+      });
+    }
+  }
+
+  /*
+   * 곧 쓸 편성 칸의 검색 의도를 미리 정해 둡니다.
+   *
+   * 글은 「찾는 사람이 궁금한 것」에 답하도록 씁니다. 글 쓰는 순간에 정하면 한 편에
+   * 쓸 시간을 넘기므로 새벽에 두 개씩 채웁니다. 직원은 아침에 편성표에서 보고 고칩니다.
+   */
+  if (kst.hour >= SEARCH_INTENT_HOURS.from && kst.hour <= SEARCH_INTENT_HOURS.to) {
+    try {
+      localProgress.push({ stage: "search_intent", status: "completed", ...await fillUpcomingSearchIntents({ max: 2 }) });
+    } catch (error) {
+      localProgress.push({
+        stage: "search_intent",
+        status: "failed",
+        error: error instanceof Error ? error.message : "검색 의도 정하기 실패",
       });
     }
   }

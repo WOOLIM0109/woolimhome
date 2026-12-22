@@ -80,6 +80,7 @@ export default function WritingPanel() {
       {state.pairs.map((pair) => (
         <div key={pair.topicId} className="mt-6">
           <p className="font-bold">{pair.topicId.slice(0, 10)} · {pair.channel === "naver_design" ? "디자인" : "컨설팅"} · {pair.category}</p>
+          <p className="mt-1 text-sm text-[var(--muted)]">{pair.question ? `이 글이 답한 질문: ${pair.question}` : "검색 의도를 정하기 전에 쓴 시험 글입니다. 다시 써 보세요."}</p>
           {pair.error ? <p className="mt-2 font-semibold text-[#b91c1c]">{pair.error}</p>
             : pair.status === "creating" ? <p className="mt-2 text-[var(--muted)]">쓰는 중입니다. 잠시 뒤 새로 고쳐 주세요.</p>
               : (

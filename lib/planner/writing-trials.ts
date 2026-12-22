@@ -25,6 +25,8 @@ export type TrialPair = {
   topicId: string;
   channel: string;
   category: string;
+  /** 시험 글이 답하려 한 질문. 의도 없이 쓴 옛 시험 글은 null. */
+  question: string | null;
   status: string;
   error: string | null;
   trial: TrialPost | null;
@@ -39,7 +41,7 @@ type Row = {
   schedule_key: string | null;
   review_note: string | null;
   created_at: string;
-  metadata: { generated?: GeneratedContent; writingPlan?: { category?: string; topicId?: string } } | null;
+  metadata: { generated?: GeneratedContent; writingPlan?: { category?: string; topicId?: string; intent?: { question?: string } | null } } | null;
 };
 
 function postFrom(row: Row): TrialPost | null {
@@ -83,6 +85,7 @@ export async function loadTrialPairs(): Promise<TrialPair[]> {
     topicId: row.schedule_key!.slice(TRIAL_PREFIX.length),
     channel: row.channel,
     category: row.metadata?.writingPlan?.category || "",
+    question: row.metadata?.writingPlan?.intent?.question || null,
     status: row.status,
     error: row.status === "creating" ? null
       : (row.metadata?.generated ? null : row.review_note),
