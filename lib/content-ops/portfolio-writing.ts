@@ -1,5 +1,7 @@
 import { loadWritingMode } from "./writing-mode";
+import { loadCaseMaterial } from "@/lib/planner/case-notes";
 import { loadSearchIntent } from "@/lib/planner/search-intents";
+import { itemNoteRef } from "./case-note";
 import { portfolioKeywordFor, portfolioWritingFrom, type PortfolioWriting } from "./portfolio-writing-rules";
 
 export {
@@ -21,10 +23,12 @@ export {
 export async function portfolioWritingFor(
   documentType: string | null | undefined,
   publicTitles: string[] = [],
+  workItemId: string | null = null,
 ): Promise<PortfolioWriting | null> {
   const { mode } = await loadWritingMode().catch(() => ({ mode: "old" as const }));
   if (mode !== "new") return null;
   const keyword = portfolioKeywordFor(documentType, publicTitles);
   const intent = await loadSearchIntent(keyword).catch(() => null);
-  return portfolioWritingFrom(keyword, intent);
+  const material = workItemId ? await loadCaseMaterial(itemNoteRef(workItemId)) : null;
+  return portfolioWritingFrom(keyword, intent, material);
 }

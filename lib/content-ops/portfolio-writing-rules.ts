@@ -1,6 +1,7 @@
 // 테스트가 이 파일을 그대로 실행합니다. @/ 별칭 대신 상대 경로를 씁니다.
 import { contactSectionHtml, writingRuleFor, type WritingRuleKey } from "./category-writing.ts";
 import type { SearchIntent } from "./search-intent.ts";
+import { type CaseMaterial, caseNotePrompt } from "./case-note.ts";
 
 /**
  * 포트폴리오 글의 새 기준 (2026-12-23).
@@ -47,10 +48,12 @@ export type PortfolioWriting = {
   keyword: string;
   ruleKey: WritingRuleKey;
   intent: SearchIntent | null;
+  /** 직원이 적은 메모와 후기 이미지에서 읽은 내용. 없으면 이미지에서 보이는 것만으로 씁니다. */
+  material?: CaseMaterial | null;
 };
 
-export function portfolioWritingFrom(keyword: string, intent: SearchIntent | null): PortfolioWriting {
-  return { keyword, ruleKey: writingRuleFor({ channel: "naver_design", category: "포트폴리오", keyword }), intent };
+export function portfolioWritingFrom(keyword: string, intent: SearchIntent | null, material: CaseMaterial | null = null): PortfolioWriting {
+  return { keyword, ruleKey: writingRuleFor({ channel: "naver_design", category: "포트폴리오", keyword }), intent, material };
 }
 
 /** 예전의 「2,800~3,500자, H2 5개, FAQ 4개」 대신 들어가는 지시. */
@@ -74,7 +77,7 @@ ${intent.skip.length ? `- 쓰지 않을 것: ${intent.skip.join(", ")}` : ""}` :
 - 분량은 위 순서를 다 채우면 끝이다. 글자 수를 채우려고 같은 말을 되풀이하지 않는다.
 - FAQ는 순서에서 다루지 못한, 의뢰 고객이 실제로 묻는 질문이 있을 때만 0~3개 쓴다.
 - 금액이 정해지지 않은 울림 서비스 가격은 숫자로 쓰지 않는다.
-- 글 끝에 상담 안내·카카오톡 문구를 쓰지 않는다. 시스템이 정해진 문구를 붙인다.`;
+- 글 끝에 상담 안내·카카오톡 문구를 쓰지 않는다. 시스템이 정해진 문구를 붙인다.${caseNotePrompt(writing.material)}`;
 }
 
 export function portfolioContactSection(writing: PortfolioWriting) {

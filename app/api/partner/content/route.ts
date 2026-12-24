@@ -1,3 +1,4 @@
+import { itemNoteRef } from "@/lib/content-ops/case-note";
 import { listPlanImages } from "@/lib/planner/images";
 import { NextResponse } from "next/server";
 import { authenticatedPartner, contentAdmin } from "@/lib/content-ops/data";
@@ -161,7 +162,9 @@ export async function GET(request: Request) {
             downloadUrl: partnerAssetUrl(asset.id, true),
           };
         }),
-        planTopicId: typeof item.metadata?.writingPlan?.topicId === "string" ? item.metadata.writingPlan.topicId : null,
+        planTopicId: item.format === "portfolio"
+          ? itemNoteRef(item.id)
+          : typeof item.metadata?.writingPlan?.topicId === "string" ? item.metadata.writingPlan.topicId : null,
       };
     });
 

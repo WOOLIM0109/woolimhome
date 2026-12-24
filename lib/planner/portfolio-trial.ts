@@ -6,6 +6,8 @@ import type { PortfolioVisualReview } from "@/lib/portfolio/visual-review";
 import { parseLocalRedactionManifest } from "@/lib/portfolio/redaction-proof";
 import { manifestPublicTitles } from "@/lib/pc-worker/redaction-manifest";
 import { portfolioKeywordFor, portfolioWritingFrom } from "@/lib/content-ops/portfolio-writing-rules";
+import { itemNoteRef } from "@/lib/content-ops/case-note";
+import { loadCaseMaterial } from "./case-notes";
 import { analyzeSearchIntent, loadSearchIntent } from "./search-intents";
 import { TRIAL_NOTE, TRIAL_PREFIX } from "./writing-trials";
 
@@ -64,7 +66,7 @@ export async function writePortfolioTrial(actor: string) {
   const intent = await loadSearchIntent(keyword) || await analyzeSearchIntent({
     keyword, channel: "naver_design", category: "포트폴리오", title: null, actor,
   });
-  const writing = portfolioWritingFrom(keyword, intent);
+  const writing = portfolioWritingFrom(keyword, intent, await loadCaseMaterial(itemNoteRef(source.id)));
 
   const scheduleKey = `${PORTFOLIO_TRIAL_PREFIX}${source.schedule_key || source.id}`;
   await db.from("content_work_items").delete().eq("schedule_key", scheduleKey);

@@ -64,6 +64,8 @@ import {
   WRITING_VERSION,
   type WritingPlan,
 } from "./category-writing";
+import { type CaseMaterial, caseNotePrompt } from "./case-note";
+import { loadCaseMaterial } from "@/lib/planner/case-notes";
 import { policyKnowledgePrompt } from "./policy-knowledge";
 import { searchIntentWritingPrompt } from "./search-intent";
 import {
@@ -184,7 +186,7 @@ function promptFor(
   researchDossier: string,
   revision?: { note: string; previous?: GeneratedContent },
   brief?: ContentBrief | null,
-  writing?: { plan: WritingPlan; policy: string } | null,
+  writing?: { plan: WritingPlan; policy: string; material: CaseMaterial | null } | null,
 ) {
   const requiresKnowledge = knowledgeRequiredForSlot(slot);
   const designRules = slot.channel === "naver_design" ? `
@@ -266,6 +268,7 @@ ${JSON.stringify(plan)}
 - [공식자료 미확인 · 본문 제외] 항목은 표현을 흐리거나 '확인 필요'라고 사용자에게 넘기지 말고 본문에서 완전히 제외합니다.
 - [외부 조사 불가 · 대표 확인 필요] 항목은 공개 동의가 확인된 승인 원천자료가 아니면 본문에 쓰지 않습니다.
 - 새 공개 사실이 필요하면 임의로 보충하지 말고 제공된 조사 결과의 범위 안에서 설명합니다.
+${caseNotePrompt(writing?.material)}
 
 반드시 JSON만 반환하세요:
 {"title":"","summary":"","bodyHtml":"<h2>...</h2><p>...</p>","faq":[{"question":"","answer":""}],"tags":[""],"sourceUrls":[""],"usedKnowledgeIds":[""]}
@@ -763,6 +766,8 @@ export async function generateContentWorkItem(
   const writingContext = writing ? {
     plan: writing,
     policy: slot.channel === "naver_consulting" ? await policyKnowledgePrompt(writing) : "",
+    // 글을 쓰는 순간에 읽습니다. 편성을 승인한 뒤나 자리가 만들어진 뒤에 적은 메모도 들어갑니다.
+    material: await loadCaseMaterial(writing.topicId),
   } : null;
   articlePlans:
   for (const { plan } of eligiblePlans.slice(0, MAX_ARTICLE_ATTEMPTS)) {

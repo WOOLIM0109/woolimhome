@@ -258,6 +258,8 @@ export async function createPortfolioDraft(input: {
   progress?: PortfolioDraftProgress;
   onProgress?: (progress: PortfolioDraftProgress) => Promise<void> | void;
   shouldYield?: () => boolean;
+  /** 이 글의 작업 항목. 직원이 적은 사례 메모를 찾을 때 씁니다. */
+  workItemId?: string | null;
   /** 비워 두면 글쓰기 기준 스위치를 보고 정합니다. null 이면 예전 방식. */
   writing?: PortfolioWriting | null;
 }) {
@@ -265,7 +267,7 @@ export async function createPortfolioDraft(input: {
   // 스위치를 못 읽어도 글은 씁니다. 그때는 예전 방식입니다.
   const writing = input.writing !== undefined
     ? input.writing
-    : await portfolioWritingFor(input.review.documentType, input.publicTitles).catch(() => null);
+    : await portfolioWritingFor(input.review.documentType, input.publicTitles, input.workItemId).catch(() => null);
   const admin = contentAdmin();
   const { data: existing } = await admin.from("content_work_items")
     .select("title")

@@ -1979,6 +1979,7 @@ export async function processNextPortfolioDraft(candidateId?: string, options: {
       operation: "portfolio-draft", actor: "portfolio-worker", plannedCalls: 3,
       estimatedInputTokens: 60_000, estimatedOutputTokens: 60_000,
     }, () => createPortfolioDraft({
+      workItemId: job.work_item_id,
       review: mockup.review,
       assets: mockup.assets,
       // 장표에서 읽어낸 제목을 넘겨 줍니다.

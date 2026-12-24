@@ -112,7 +112,7 @@ export default function IntentBox({
           {intent.skip.length > 0 && <p className="text-[var(--muted)]">빼는 것: {intent.skip.join(", ")}</p>}
           {intent.gap && <p className="text-[var(--muted)]">상위 글이 놓친 것: {intent.gap}</p>}
           {intent.titleIdea && intent.titleIdea !== title && <p className="text-[var(--muted)]">의도에 맞춘 제목 안: {intent.titleIdea}</p>}
-          <p className="text-xs text-[var(--muted)]">{intent.source === "staff" ? "직원이 고침" : "AI가 정함"} · {intent.checkedAt.slice(0, 10)}</p>
+          <p className="text-xs text-[var(--muted)]">{intent.source === "staff" ? "직원이 고침" : "AI가 정함"} · {new Date(intent.checkedAt).toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" })}</p>
         </div>
       )}
 
