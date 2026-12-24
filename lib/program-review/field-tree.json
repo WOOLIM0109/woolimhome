@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-22",
+  "version": "2026-12-25",
   "status": "확정",
   "note": "공고 분야 문구와 회사 업종·아이템을 같은 말로 옮기는 표. 사람용 설명은 같은 폴더의 README.md. examples 는 옮기는 AI 에게 보여 줄 보기이자 낱말 어림셈용이며 완전한 목록이 아니다. avoid 는 그 잎에 붙으면 안 되는 문구(글자만 같거나 다른 가지가 맞는 것)이고, 자기 잎이 맞는 문구는 적지 않는다.",
   "attach_rules": [
@@ -418,7 +418,9 @@
           ],
           "root_examples": [
             "바이오·의료",
-            "바이오헬스"
+            "바이오헬스",
+            "바이오",
+            "BIO"
           ]
         },
         {
@@ -1738,6 +1740,17 @@
         "must_not": [],
         "needs_context": true,
         "note": "제조 AI 는 AI 업이 아니라 스마트제조"
+      },
+      {
+        "phrase": "BIO",
+        "title": "2026년 경희대학교 캠퍼스타운 제6회 데모데이: 刮目相對괄목상대",
+        "source": "support_fields",
+        "expect_industry": [],
+        "must_not": [
+          "bio.pharma"
+        ],
+        "expect_root": "bio",
+        "note": "2026-12-25 AI 시험에서 제약 잎에 붙음 — 넓은 말이라 뿌리"
       }
     ]
   },

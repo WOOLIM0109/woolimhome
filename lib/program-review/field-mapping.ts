@@ -23,7 +23,7 @@ export const FIELD_MAPPING_PROMPT_VERSION = "field-mapping-v4";
 export const FIELD_MAPPING_RESPONSE_MAX_TOKENS = 16_000;
 /** 한 번 부를 때 넘기는 대상 수와 문구 수의 상한. 넘치면 다음 호출로 나눈다. */
 export const FIELD_MAPPING_BATCH_SUBJECTS = 20;
-export const FIELD_MAPPING_BATCH_PHRASES = 120;
+export const FIELD_MAPPING_BATCH_PHRASES = 60;
 const PHRASE_MAX_CHARS = 200;
 const TITLE_MAX_CHARS = 200;
 
