@@ -72,17 +72,16 @@ function normalizedTerms(value: string) {
   return value.toLowerCase().match(/[가-힣a-z0-9]{2,}/g) || [];
 }
 
-export function mostRelevantKnowledgeId(
-  plan: {
-    topicFamily: string;
-    primaryTopic: string;
-    angle: string;
-    workingTitle: string;
-    keyEntities: string[];
-  },
-  knowledge: Array<{ id: string; topic: string; raw_text: string }>,
-) {
-  if (!knowledge.length) return null;
+type RelevancePlan = {
+  topicFamily: string;
+  primaryTopic: string;
+  angle: string;
+  workingTitle: string;
+  keyEntities: string[];
+};
+type RelevanceKnowledge = Array<{ id: string; topic: string; raw_text: string }>;
+
+function rankedKnowledge(plan: RelevancePlan, knowledge: RelevanceKnowledge) {
   const planTerms = new Set(normalizedTerms([
     plan.topicFamily,
     plan.primaryTopic,
@@ -96,5 +95,14 @@ export function mostRelevantKnowledgeId(
       const score = [...planTerms].filter((term) => itemTerms.has(term)).length;
       return { id: item.id, score, index };
     })
-    .sort((left, right) => right.score - left.score || left.index - right.index)[0]?.id || null;
+    .sort((left, right) => right.score - left.score || left.index - right.index);
+}
+
+export function mostRelevantKnowledgeId(plan: RelevancePlan, knowledge: RelevanceKnowledge) {
+  return rankedKnowledge(plan, knowledge)[0]?.id || null;
+}
+
+/** 정보형 글에 한두 번 섞을 카드. 겹치는 말이 하나도 없는 카드는 넘기지 않습니다. */
+export function relevantKnowledgeIds(plan: RelevancePlan, knowledge: RelevanceKnowledge, limit: number) {
+  return rankedKnowledge(plan, knowledge).filter((item) => item.score > 0).slice(0, limit).map((item) => item.id);
 }

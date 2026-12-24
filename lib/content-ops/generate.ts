@@ -54,6 +54,7 @@ import {
   knowledgeFormatLabel,
   knowledgeRequiredForSlot,
   mostRelevantKnowledgeId,
+  relevantKnowledgeIds,
 } from "./knowledge-routing";
 import { createStyleRevisionStamp } from "./style-revision-rules";
 import {
@@ -67,7 +68,8 @@ import {
 import { type CaseMaterial, caseNotePrompt } from "./case-note";
 import { loadCaseMaterial } from "@/lib/planner/case-notes";
 import { policyKnowledgePrompt } from "./policy-knowledge";
-import { searchIntentWritingPrompt } from "./search-intent";
+import { normalizeKeyword, searchIntentWritingPrompt } from "./search-intent";
+import { answeredKeyword, answersFirst, interviewAnswerPrompt, withoutAnsweredKeyword } from "@/lib/planner/interview";
 import {
   KNOWLEDGE_POOL_LIMIT,
   selectRotatingKnowledge,
@@ -75,6 +77,8 @@ import {
 
 /** 블로그 글 한 편에 넘기는 노하우 카드 수. */
 const KNOWLEDGE_PER_BLOG_POST = 8;
+/** 정보형 글을 쓸 때 고른 주제에 맞춰 넘기는 카드 수. 본문에는 한두 번만 섞습니다. */
+const KNOWLEDGE_FOR_SOFT_VOICE = 3;
 
 type Source = {
   name: string;
@@ -167,6 +171,8 @@ async function sourceSnapshot(source: Source) {
 function knowledgeForWriting(item: ExpertKnowledge): ExpertKnowledge {
   return {
     ...item,
+    // 제목 앞 [검색어]는 어느 글의 답인지 이어 주는 표시입니다. 글감에는 넣지 않습니다.
+    topic: withoutAnsweredKeyword(item.topic),
     raw_text: stripVerificationControlText(item.raw_text),
     perspective: stripVerificationControlText(item.perspective),
     case_evidence: stripVerificationControlText(item.case_evidence),
@@ -187,6 +193,7 @@ function promptFor(
   revision?: { note: string; previous?: GeneratedContent },
   brief?: ContentBrief | null,
   writing?: { plan: WritingPlan; policy: string; material: CaseMaterial | null } | null,
+  interviewAnswerIds: string[] = [],
 ) {
   const requiresKnowledge = knowledgeRequiredForSlot(slot);
   const designRules = slot.channel === "naver_design" ? `
@@ -223,7 +230,7 @@ ${DESIGN_TERM_GLOSSARY.map(([english, korean]) => `${english} → ${korean}`).jo
 - 마지막 문단에 몰아 넣지 않는다. 설명하는 중간에 판단 기준으로 한 번 드러내는 식이다.
 - 회사 소개, 서비스 안내, 상담 권유 문구는 쓰지 않는다. 광고처럼 읽히면 안 된다.
 - 맞는 원천자료가 없으면 넣지 않는다. 억지로 만들지 않는다. 그때는 usedKnowledgeIds 를 빈 배열로 둔다.
-- 실제로 활용한 원천자료가 있으면 그 id 를 usedKnowledgeIds 에 넣는다.` : "";
+- 실제로 활용한 원천자료가 있으면 그 id 를 usedKnowledgeIds 에 넣는다.${interviewAnswerPrompt(interviewAnswerIds)}` : "";
   const formatRules = requiresKnowledge ? `
 이 글은 ${knowledgeFormatLabel(slot)}이다. 승인된 울림 원천자료가 글의 중심이어야 한다.
 공식 자료는 울림의 판단을 뒷받침하는 사실 근거로만 사용하고, 여러 지원사업을 모은 종합 안내문으로 바꾸지 않는다.
@@ -614,6 +621,24 @@ export async function generateContentWorkItem(
     }
     knowledge = [...byId.values()];
   }
+  /*
+   * 대표가 인터뷰에서 이 검색어의 질문에 답한 카드를 먼저 넣습니다.
+   *
+   * 돌려쓰기에 맡기면 몇 번 쓴 답은 뒤로 밀려, 정작 물어본 글에 안 들어갑니다.
+   * 채널별 전문 분야도 보지 않습니다. 이 글에 쓰려고 직접 물어본 답이기 때문입니다.
+   */
+  let interviewAnswerIds: string[] = [];
+  if (writing?.keyword) {
+    const key = normalizeKeyword(writing.keyword);
+    const { data: answers, error: answerError } = await admin.from("column_expert_knowledge")
+      .select("id,topic,raw_text,perspective,case_evidence,differentiator,expertise_area,use_count,created_at")
+      .eq("approved", true).like("topic", "[%").order("created_at", { ascending: false }).limit(KNOWLEDGE_POOL_LIMIT);
+    if (answerError) throw new Error(answerError.message);
+    const matched = ((answers || []) as ExpertKnowledge[])
+      .filter((item) => answeredKeyword(item.topic) === key).slice(0, KNOWLEDGE_FOR_SOFT_VOICE);
+    interviewAnswerIds = matched.map((item) => item.id);
+    knowledge = answersFirst(matched, knowledge, KNOWLEDGE_PER_BLOG_POST);
+  }
   knowledge = knowledge.map(knowledgeForWriting);
   if (requiresKnowledge && !knowledge.length) {
     throw new Error(`${knowledgeFormatLabel(slot)}에 필요한 승인된 인터뷰·노하우 원천자료가 없습니다.`);
@@ -683,6 +708,14 @@ export async function generateContentWorkItem(
       ...plan,
       knowledgeIds: (() => {
         const validIds = plan.knowledgeIds.filter((id) => approvedKnowledgeIds.has(id));
+        // 정보형은 주제를 뽑을 때 카드를 고르지 않습니다. 여기서 골라 주지 않으면
+        // 글 쓰는 쪽에는 늘 「원천자료 없음」으로 넘어가 노하우가 한 번도 안 섞입니다.
+        if (!requiresKnowledge) {
+          return [...new Set([
+            ...interviewAnswerIds, ...validIds,
+            ...relevantKnowledgeIds(plan, knowledge, KNOWLEDGE_FOR_SOFT_VOICE),
+          ])].slice(0, KNOWLEDGE_FOR_SOFT_VOICE);
+        }
         if (validIds.length || !requiresKnowledge || !revisionNote) return validIds;
         const fallbackId = mostRelevantKnowledgeId(plan, knowledge);
         return fallbackId ? [fallbackId] : [];
@@ -824,6 +857,7 @@ export async function generateContentWorkItem(
         : undefined,
       brief,
       writingContext,
+      interviewAnswerIds,
     );
     let repairInstruction = "";
     for (let repairAttempt = 0; repairAttempt < AI_ATTEMPTS.articleRepair; repairAttempt += 1) {
@@ -844,7 +878,9 @@ export async function generateContentWorkItem(
       const draftForRepair = { ...generated };
       if (writing) {
         // 카톡 안내는 코드가 정해진 문구로 붙입니다. 모델이 써 둔 것이 있어도 그 뒤에 붙습니다.
-        generated.bodyHtml = `${generated.bodyHtml || ""}${contactSectionHtml(writing.ruleKey)}`;
+        generated.bodyHtml = `${generated.bodyHtml || ""}${contactSectionHtml(writing.ruleKey, {
+          channel: slot.channel === "naver_design" ? "design" : "consulting", key: scheduleKey,
+        })}`;
         generated.writingVersion = WRITING_VERSION;
       }
       generated.bodyHtml = insertSentenceBreaks(sanitizeGeneratedHtml(generated.bodyHtml || ""));

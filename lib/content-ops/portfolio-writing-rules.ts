@@ -80,6 +80,6 @@ ${intent.skip.length ? `- 쓰지 않을 것: ${intent.skip.join(", ")}` : ""}` :
 - 글 끝에 상담 안내·카카오톡 문구를 쓰지 않는다. 시스템이 정해진 문구를 붙인다.${caseNotePrompt(writing.material)}`;
 }
 
-export function portfolioContactSection(writing: PortfolioWriting) {
-  return contactSectionHtml(writing.ruleKey);
+export function portfolioContactSection(writing: PortfolioWriting, workItemId?: string | null) {
+  return contactSectionHtml(writing.ruleKey, workItemId ? { channel: "design", key: `item-${workItemId}` } : undefined);
 }

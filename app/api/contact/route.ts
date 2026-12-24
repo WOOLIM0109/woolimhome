@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { cleanInquiry, inquirySourceLine } from "@/lib/inquiries/source";
+import { saveInquiry } from "@/lib/inquiries/store";
 import { createRateLimiter, requesterKey } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -43,6 +45,9 @@ type ContactPayload = {
   email?: string;
   category?: string;
   message?: string;
+  heard?: string;
+  /** 처음 들어온 길(FirstVisit). 없거나 이상하면 버립니다. */
+  visit?: Record<string, unknown>;
   /** 사람에게는 보이지 않는 항목. 채워져 오면 사람이 아닙니다. */
   website?: string;
 };
@@ -101,6 +106,8 @@ export async function POST(request: Request) {
       );
     }
 
+    const source = cleanInquiry({ ...payload.visit, heard: payload.heard, category }, "homepage");
+
     const formPage = await fetch(FORM_URL, { cache: "no-store" });
     if (!formPage.ok) {
       throw new Error(`Google Form page request failed: ${formPage.status}`);
@@ -117,7 +124,7 @@ export async function POST(request: Request) {
       [ENTRY.phone]: phone,
       [ENTRY.email]: email,
       [ENTRY.category]: category,
-      [ENTRY.message]: message,
+      [ENTRY.message]: `${message}${inquirySourceLine(source)}`,
       fvv: "1",
       pageHistory: "0",
       fbzx,
@@ -138,6 +145,9 @@ export async function POST(request: Request) {
     if (!formResponse.ok) {
       throw new Error(`Google Form submission failed: ${formResponse.status}`);
     }
+
+    // 접수는 이미 끝났습니다. 온 곳을 못 적어도 고객에게는 접수됐다고 답합니다.
+    await saveInquiry(source).catch((error) => console.error("[문의 온 곳]", error instanceof Error ? error.message : error));
 
     return NextResponse.json({ ok: true });
   } catch (error) {

@@ -13,7 +13,8 @@ function requestText(item: InterviewRequest) {
     "답변 전 안내: 고객명, 개인정보, 비공개 계약 내용은 익명으로 말씀해 주세요.",
     "",
     ...item.questions.flatMap((question, index) => [
-      `${index + 1}. ${question.question}`,
+      ...(question.title ? [`[${question.date ? `${Number(question.date.slice(5, 7))}/${Number(question.date.slice(8, 10))} ` : ""}글] ${question.title}`] : []),
+      `${index + 1}. ${question.keyword ? `(${question.keyword}) ` : ""}${question.question}`,
       ...question.followUps.map((followUp) => `   - ${followUp}`),
       "",
     ]),
@@ -31,13 +32,13 @@ export default function InterviewRequests() {
     if (response.ok) setItems(await response.json());
   }, []);
 
-  const generate = useCallback(async (force: boolean, expertiseArea?: ExpertiseArea) => {
+  const generate = useCallback(async (body: { force?: boolean; expertiseArea?: ExpertiseArea; fromPlan?: boolean }) => {
     setGenerating(true);
     setNotice("");
     const response = await fetch("/api/admin/columns/interview-requests", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ force, expertiseArea }),
+      body: JSON.stringify(body),
     });
     const result = await response.json();
     setGenerating(false);
@@ -74,27 +75,38 @@ export default function InterviewRequests() {
           <div>
             <h2 className="text-xl font-bold">맞춤 인터뷰 요청서</h2>
             <p className="mt-1 text-sm leading-6 text-[var(--muted)]">
-              화면을 열거나 자료를 수정해도 요청서를 자동 생성하지 않습니다.
-              필요한 전문 분야를 선택하고 요청서 만들기를 직접 눌러주세요.
-              질문을 보며 30~45분간 음성으로 답한 뒤 녹취록을 위 자료 가져오기에 올려주세요.
+              편성표에서 곧 나갈 글 10편을 골라, 검색하는 사람이 궁금해하는 것을 대표님께 여쭙는 질문지를 만듭니다.
+              질문을 보며 30~40분간 말로 답한 뒤 녹취록을 아래 「자료 파일로 가져오기」에 올려주세요.
+              나뉜 카드를 승인하면 답이 그 주제의 글에 먼저 들어갑니다.
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+        <button
+          type="button"
+          disabled={generating}
+          onClick={() => void generate({ fromPlan: true })}
+          className="btn-gradient inline-flex shrink-0 items-center justify-center gap-2 rounded-sm px-4 py-3 font-bold text-white disabled:opacity-50 print:hidden"
+        >
+          <RefreshCw size={17} className={generating ? "animate-spin" : ""} />
+          {generating ? "만드는 중 (1분쯤)" : "곧 나갈 글로 질문지 만들기"}
+        </button>
+      </div>
+      <details className="mt-4 text-sm print:hidden">
+        <summary className="cursor-pointer font-bold text-[var(--muted)]">전문 분야로 만들기 (글과 상관없이 두루 여쭐 때)</summary>
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
           <select aria-label="인터뷰 전문 분야" className="input min-w-44" value={area} onChange={(event) => setArea(event.target.value as ExpertiseArea)}>
             {EXPERTISE_AREAS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
           </select>
           <button
             type="button"
             disabled={generating}
-            onClick={() => void generate(true, area)}
-            className="btn-gradient inline-flex items-center justify-center gap-2 rounded-sm px-4 py-3 font-bold text-white disabled:opacity-50"
+            onClick={() => void generate({ force: true, expertiseArea: area })}
+            className="rounded-sm border border-[var(--line)] bg-white px-4 py-3 font-bold disabled:opacity-50"
           >
-            <RefreshCw size={17} className={generating ? "animate-spin" : ""} />
-            {generating ? "생성 중" : "요청서 만들기"}
+            요청서 만들기
           </button>
         </div>
-      </div>
+      </details>
       {notice && <p className="mt-4 rounded-sm bg-[var(--surface-strong)] px-4 py-3 text-sm">{notice}</p>}
 
       <div className="mt-6 space-y-5">
@@ -108,7 +120,7 @@ export default function InterviewRequests() {
             <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-5 [&::-webkit-details-marker]:hidden">
               <div>
                 <p className="text-xs font-bold text-[var(--primary)]">
-                  {EXPERTISE_AREAS.find((areaItem) => areaItem.value === item.expertise_area)?.label}
+                  {item.generation_metadata?.kind === "plan" ? "곧 나갈 글" : EXPERTISE_AREAS.find((areaItem) => areaItem.value === item.expertise_area)?.label}
                   {" · "}{item.recommended_minutes}분 권장
                 </p>
                 <h3 className="mt-2 text-lg font-bold">{item.title}</h3>
@@ -138,6 +150,11 @@ export default function InterviewRequests() {
               <ol className="mt-6 space-y-5">
                 {item.questions.map((question, index) => (
                   <li key={`${item.id}-${index}`} className="leading-7">
+                    {question.title && (
+                      <p className="text-xs font-bold text-[var(--primary)]">
+                        {question.date && `${Number(question.date.slice(5, 7))}월 ${Number(question.date.slice(8, 10))}일 글 · `}{question.keyword} · {question.title}
+                      </p>
+                    )}
                     <p className="font-bold">{index + 1}. {question.question}</p>
                     {question.followUps.length > 0 && (
                       <ul className="ml-5 mt-1 list-disc text-sm text-[var(--muted)]">

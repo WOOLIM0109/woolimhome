@@ -120,12 +120,14 @@ export async function saveSearchIntent(keyword: string, value: unknown, actor: s
 export async function fillUpcomingSearchIntents(options: { days?: number; max?: number } = {}) {
   const today = koreaToday();
   const until = new Date(`${today}T00:00:00Z`);
-  until.setUTCDate(until.getUTCDate() + (options.days ?? 10));
+  until.setUTCDate(until.getUTCDate() + (options.days ?? 42));
   const last = until.toISOString().slice(0, 10);
-  const months = [...new Set([today.slice(0, 7), last.slice(0, 7)])];
-  const { data, error } = await contentAdmin().from("content_plans").select("approved").in("month", months);
+  const { data, error } = await contentAdmin().from("content_plans").select("draft,approved")
+    .gte("month", today.slice(0, 7)).lte("month", last.slice(0, 7));
   if (error) throw new Error(error.message);
-  const topics = (data || []).flatMap((row) => (Array.isArray(row.approved) ? row.approved as PlanTopic[] : []))
+  const topics = (data || []).flatMap((row) => (
+    // 승인 전 초안도 봅니다. 인터뷰 질문지가 승인보다 먼저 나오기 때문입니다.
+    (Array.isArray(row.approved) && row.approved.length ? row.approved : row.draft || []) as PlanTopic[]))
     .filter((topic) => topic.keyword && topic.date >= today && topic.date <= last)
     .sort((a, b) => a.date.localeCompare(b.date));
   // 포트폴리오 글은 편성 칸이 없어 검색어를 작업물 종류로 고릅니다. 그 검색어들도 미리 채워 둡니다.

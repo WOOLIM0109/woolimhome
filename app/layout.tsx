@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 import Header from "@/components/Header";
+import FirstVisit from "@/components/FirstVisit";
 import Footer from "@/components/Footer";
 import JsonLd from "@/components/JsonLd";
 import SiteMain from "@/components/SiteMain";
@@ -60,6 +61,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="ko" data-scroll-behavior="smooth" className={pretendard.variable}>
       <body>
         <JsonLd data={[websiteSchema(), organizationSchema(), ...serviceSchemas()]} />
+        <FirstVisit />
         <Header />
         <SiteMain>{children}</SiteMain>
         <Footer />

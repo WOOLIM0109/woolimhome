@@ -2,9 +2,14 @@ import { NextResponse } from "next/server";
 import { isOwner } from "@/lib/auth";
 import { authenticatedAdmin } from "@/lib/content-ops/data";
 import { PlannerActionError, runPlannerAction } from "@/lib/planner/actions";
+import { GeminiAutomationBlocked } from "@/lib/gemini/automation";
+import { approvalMail, sendApprovalMail } from "@/lib/planner/approval-mail";
+import { createMonthPlan } from "@/lib/planner/next-month-plan";
 import { loadPlanner, savePlanner } from "@/lib/planner/store";
 
 export const dynamic = "force-dynamic";
+// 다음 달 초안은 AI가 제목을 쓰는 동안 1~2분 걸립니다.
+export const maxDuration = 180;
 
 const HEADERS = { "Cache-Control": "private, no-store", Vary: "Cookie" };
 
@@ -13,6 +18,7 @@ function json(value: unknown, status = 200) {
 }
 
 function failed(error: unknown) {
+  if (error instanceof GeminiAutomationBlocked) return json({ error: error.message }, 429);
   if (error instanceof PlannerActionError) return json({ error: error.message }, error.status);
   console.error("[편성]", error instanceof Error ? error.message : error);
   return json({ error: "편성 자료를 처리하지 못했습니다. 잠시 뒤 다시 눌러 주세요." }, 500);
@@ -49,6 +55,11 @@ export async function POST(request: Request) {
       throw new PlannerActionError("다른 사람이 먼저 고쳤습니다. 새로 불러온 내용을 확인해 주세요.", 409);
     }
     const owner = isOwner(user.email);
+    if (input.action === "draft-plan") {
+      if (state.keywords.length === 0) throw new PlannerActionError("편성에 쓸 검색어가 없습니다.");
+      if (await createMonthPlan(state, user.email) === "exists") throw new PlannerActionError("이미 편성이 있습니다.", 409);
+      return json({ ...await loadPlanner(input.month), owner });
+    }
     const result = runPlannerAction({ ...state, owner }, input);
     const saved = await savePlanner({
       actor: user.email, action: String(input.action), ...result,
@@ -57,7 +68,10 @@ export async function POST(request: Request) {
     if (saved === "conflict") {
       throw new PlannerActionError("다른 사람이 먼저 고쳤습니다. 새로 불러온 내용을 확인해 주세요.", 409);
     }
-    return json({ ...await loadPlanner(input.month), owner });
+    // 대표가 직접 올린 것은 알리지 않습니다.
+    const mail = owner ? null : approvalMail(String(input.action), result);
+    const mailed = mail ? await sendApprovalMail(mail) : null;
+    return json({ ...await loadPlanner(input.month), owner, mailed });
   } catch (error) {
     return failed(error);
   }

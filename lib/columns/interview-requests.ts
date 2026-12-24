@@ -61,7 +61,7 @@ export async function ensureInterviewRequest(input: {
   const admin = createAdminClient();
   const [{ data: knowledge }, { data: pending }] = await Promise.all([
     admin.from("column_expert_knowledge").select("id, topic, expertise_area, approved, use_count").eq("approved", true),
-    admin.from("column_interview_requests").select("*").eq("status", "pending").order("created_at", { ascending: false }),
+    admin.from("column_interview_requests").select("*").eq("status", "pending").or("generation_metadata->>kind.is.null,generation_metadata->>kind.neq.plan").order("created_at", { ascending: false }),
   ]);
 
   const remainingTotal = (knowledge || []).reduce(

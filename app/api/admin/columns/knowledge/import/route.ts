@@ -12,6 +12,7 @@ import {
   knowledgeImportPrompt,
   parseKnowledgeCards,
 } from "@/lib/columns/knowledge-import";
+import { recentInterviewKeywords } from "@/lib/planner/interview-requests";
 
 export const runtime = "nodejs";
 // 긴 파일은 나누는 데 시간이 걸립니다. 기본값으로는 중간에 끊깁니다.
@@ -76,6 +77,8 @@ export async function POST(request: Request) {
   }
 
   try {
+    // 목록을 못 읽어도 나누기는 합니다. 어느 글의 답인지 표시만 빠집니다.
+    const interviewKeywords = await recentInterviewKeywords().catch(() => []);
     const cards = await runBudgetedGeminiAutomation({
       operation: "knowledge-import",
       actor: user.email || "admin",
@@ -87,8 +90,8 @@ export async function POST(request: Request) {
         const { text: raw } = await generateGeminiText({
           parts: [{
             text: retry
-              ? `${knowledgeImportPrompt(text)}\n\n앞선 응답은 JSON 문법 오류로 읽지 못했습니다. JSON 객체 외에는 아무 글자도 반환하지 마세요.`
-              : knowledgeImportPrompt(text),
+              ? `${knowledgeImportPrompt(text, interviewKeywords)}\n\n앞선 응답은 JSON 문법 오류로 읽지 못했습니다. JSON 객체 외에는 아무 글자도 반환하지 마세요.`
+              : knowledgeImportPrompt(text, interviewKeywords),
           }],
           generationConfig: {
             responseMimeType: "application/json",
@@ -97,7 +100,7 @@ export async function POST(request: Request) {
           },
           timeoutMs: 120_000,
         });
-        return parseKnowledgeCards(raw || "");
+        return parseKnowledgeCards(raw || "", interviewKeywords);
       };
       try {
         return await attempt(false);

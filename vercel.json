@@ -13,6 +13,10 @@
       "schedule": "17 1 * * 2,4,6"
     },
     {
+      "path": "/api/cron/planner",
+      "schedule": "40 18 * * *"
+    },
+    {
       "path": "/api/cron/content-operations",
       "schedule": "7 * * * *"
     },

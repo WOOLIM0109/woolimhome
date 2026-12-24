@@ -7,6 +7,9 @@
  * 실제로 동작하게 합니다.
  */
 
+import { normalizeKeyword } from "../content-ops/search-intent.ts";
+import { withAnsweredKeyword } from "../planner/interview.ts";
+
 /** 카드 하나에 들어가는 것. column_expert_knowledge 표와 같은 모양입니다. */
 export type KnowledgeCard = {
   topic: string;
@@ -49,6 +52,7 @@ export const KNOWLEDGE_CARD_SCHEMA = {
           perspective: { type: "STRING" },
           case_evidence: { type: "STRING" },
           differentiator: { type: "STRING" },
+          answers_keyword: { type: "STRING" },
         },
         required: ["topic", "source_type", "expertise_area", "raw_text"],
       },
@@ -69,7 +73,8 @@ function optional(value: unknown) {
  * 쓴 뒤 마지막 저장에서 통째로 거절당합니다. 칼럼 쪽에서 그렇게 한 번 죽었습니다.
  * 그래서 모르는 값은 버리지 않고 안전한 기본값으로 낮춥니다.
  */
-export function parseKnowledgeCards(raw: string): KnowledgeCard[] {
+export function parseKnowledgeCards(raw: string, interviewKeywords: string[] = []): KnowledgeCard[] {
+  const known = new Map(interviewKeywords.map((keyword) => [normalizeKeyword(keyword), keyword]));
   const text = String(raw || "").trim()
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/, "")
@@ -90,8 +95,10 @@ export function parseKnowledgeCards(raw: string): KnowledgeCard[] {
       if (!topic || !rawText) return null;
       const sourceType = SOURCE_TYPES.find((value) => value === item.source_type) || "note";
       const area = EXPERTISE_AREAS.find((value) => value === item.expertise_area) || "general";
+      // 물어본 적 없는 검색어를 AI가 지어내면 버립니다. 엉뚱한 글로 답이 갑니다.
+      const answered = known.get(normalizeKeyword(optional(item.answers_keyword) || ""));
       return {
-        topic,
+        topic: answered ? withAnsweredKeyword(topic, answered) : topic,
         source_type: sourceType,
         expertise_area: area,
         raw_text: rawText,
@@ -116,7 +123,7 @@ export function importableKind(fileName: string, mimeType = "") {
   return null;
 }
 
-export function knowledgeImportPrompt(text: string) {
+export function knowledgeImportPrompt(text: string, interviewKeywords: string[] = []) {
   return `[노하우 카드 분류]
 아래는 울림컴퍼니 대표가 쓴 글입니다. 인터뷰 기록일 수도, 상담 사례일 수도, 메모일 수도 있습니다.
 이 글을 칼럼에 쓸 수 있는 "노하우 카드" 여러 장으로 나눕니다.
@@ -131,7 +138,10 @@ export function knowledgeImportPrompt(text: string) {
 - source_type: 대화·문답이면 interview, 특정 기업 사례면 case, 그 밖은 note.
 - expertise_area: planning(기획) / design(디자인) / government_support(정부지원)
   / business_plan(사업계획서) / ir_ppt(IR·PPT) / management(경영) / general(그 외)
-- 카드는 최대 ${MAX_CARDS_PER_FILE}장.
+- 카드는 최대 ${MAX_CARDS_PER_FILE}장.${interviewKeywords.length ? `
+- answers_keyword: 이 카드가 아래 검색어 중 하나의 질문에 대한 답이면 그 검색어를 그대로 적는다.
+  아니거나 애매하면 비운다. 다른 검색어의 답을 한 카드에 섞지 않는다.
+  검색어: ${interviewKeywords.join(", ")}` : ""}
 
 [글]
 ${text.slice(0, MAX_IMPORT_CHARS)}

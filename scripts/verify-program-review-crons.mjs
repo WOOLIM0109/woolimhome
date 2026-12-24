@@ -8,6 +8,8 @@ const BASELINE = [
   ["/api/cron/openchat/attachments", "10,40 23 * * 0-4"],
   ["/api/cron/openchat/attachments", "10 0 * * 1-5"],
   ["/api/cron/columns", "17 1 * * 2,4,6"],
+  // 2026-12-25: 다음 달 준비(검색량·주제표 초안·인터뷰 질문지). 매일 새벽 3시 40분.
+  ["/api/cron/planner", "40 18 * * *"],
   ["/api/cron/content-operations", "7 * * * *"],
   // 2026-11-07: 같은 자리에서 morning-collect 를 morning-queue 로 바꿨다.
   // 홈페이지(해외 서버)가 일부 기관에 연결조차 되지 않아 수집을 PC 수집기로 모으고,
@@ -61,7 +63,7 @@ export function compileCron(expression) {
 
 export function verifyReviewCrons(config) {
   assert.ok(config && Array.isArray(config.crons), "Missing cron configuration");
-  assert.equal(config.crons.length, 16, "Expected thirteen preserved jobs, two review jobs and one field-mapping job");
+  assert.equal(config.crons.length, 17, "Expected fourteen preserved jobs, two review jobs and one field-mapping job");
   for (const cron of config.crons) {
     assert.equal(typeof cron.path, "string");
     assert.equal(typeof cron.schedule, "string");
