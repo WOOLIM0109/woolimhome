@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { contentAdmin } from "@/lib/content-ops/data";
+import { isItemNoteRef } from "@/lib/content-ops/case-note";
 
 /**
  * 편성 칸에 붙이는 이미지.
@@ -8,6 +9,8 @@ import { contentAdmin } from "@/lib/content-ops/data";
  * 글을 쓰는 AI는 이미지를 만들지 않습니다. 실제 작업 화면이나 사례 사진은
  * 사람만 줄 수 있어서, 직원이 편성 칸에 올려 두면 외주 작가가 포스팅할 때
  * 내려받아 넣습니다. 없어도 글은 나갑니다.
+ *
+ * 포트폴리오는 편성 칸 대신 작업 항목(item-uuid)에 후기 이미지를 붙입니다.
  */
 
 export const PLAN_IMAGE_BUCKET = "planner-images";
@@ -16,10 +19,17 @@ const TYPES: Record<string, string> = { jpeg: "image/jpeg", png: "image/png", we
 const TOPIC_ID = /^20\d{2}-\d{2}-\d{2}-naver_(consulting|design)$/;
 const SIGNED_SECONDS = 60 * 60;
 
-export type PlanImage = { id: string; topicId: string; fileName: string; url: string; createdAt: string };
+export type PlanImage = { id: string; topicId: string; fileName: string; url: string; createdAt: string;
+  /** AI가 읽거나 직원이 고친 내용. null 이면 아직 읽지 않았습니다. */
+  reading: string | null; readingSource: "ai" | "staff" | null };
 
 export function validTopicId(value: unknown): value is string {
   return typeof value === "string" && TOPIC_ID.test(value);
+}
+
+/** 이미지를 붙일 수 있는 자리. 편성 칸이거나 포트폴리오 작업 항목. */
+export function validImageRef(value: unknown): value is string {
+  return validTopicId(value) || isItemNoteRef(value);
 }
 
 export class PlanImageError extends Error {
@@ -27,11 +37,11 @@ export class PlanImageError extends Error {
 }
 
 export async function listPlanImages(topicIds: string[]): Promise<PlanImage[]> {
-  const ids = topicIds.filter(validTopicId);
+  const ids = topicIds.filter(validImageRef);
   if (!ids.length) return [];
   const db = contentAdmin();
   const { data, error } = await db.from("content_plan_images")
-    .select("id,topic_id,path,file_name,created_at").in("topic_id", ids).order("created_at");
+    .select("id,topic_id,path,file_name,created_at,reading,reading_source").in("topic_id", ids).order("created_at");
   if (error) throw new Error(error.message);
   if (!data?.length) return [];
   const { data: signed, error: signError } = await db.storage.from(PLAN_IMAGE_BUCKET)
@@ -40,12 +50,13 @@ export async function listPlanImages(topicIds: string[]): Promise<PlanImage[]> {
   const urls = new Map((signed || []).map((item) => [item.path, item.signedUrl]));
   return data.flatMap((row) => {
     const url = urls.get(row.path);
-    return url ? [{ id: row.id, topicId: row.topic_id, fileName: row.file_name, url, createdAt: row.created_at }] : [];
+    return url ? [{ id: row.id, topicId: row.topic_id, fileName: row.file_name, url, createdAt: row.created_at,
+      reading: row.reading, readingSource: row.reading_source }] : [];
   });
 }
 
 export async function addPlanImage(topicId: string, file: File, actor: string) {
-  if (!validTopicId(topicId)) throw new PlanImageError("편성 칸을 알아볼 수 없습니다.");
+  if (!validImageRef(topicId)) throw new PlanImageError("이미지를 붙일 글을 알아볼 수 없습니다.");
   if (file.size <= 0) throw new PlanImageError("빈 파일입니다.");
   if (file.size > PLAN_IMAGE_LIMITS.bytes) throw new PlanImageError(`${file.name}: 한 장에 10MB를 넘을 수 없습니다.`);
   const db = contentAdmin();

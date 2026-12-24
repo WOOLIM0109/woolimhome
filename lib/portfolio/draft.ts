@@ -1,5 +1,11 @@
 import { contentAdmin } from "@/lib/content-ops/data";
-import { FRIENDLY_EDITORIAL_STYLE_RULES } from "@/lib/content-ops/editorial-style";
+import { FRIENDLY_EDITORIAL_STYLE_RULES, NEW_EDITORIAL_STYLE_RULES } from "@/lib/content-ops/editorial-style";
+import {
+  portfolioContactSection,
+  portfolioWritingFor,
+  portfolioWritingPrompt,
+  type PortfolioWriting,
+} from "@/lib/content-ops/portfolio-writing";
 import { editorialPublicationIssues } from "@/lib/content-ops/editorial-policy";
 import { insertSentenceBreaks } from "@/lib/content-ops/sentence-breaks-html";
 import { validatePortfolioBodyHtml } from "@/lib/content-ops/portfolio-rules";
@@ -68,6 +74,10 @@ export type PortfolioDraft = {
   faq: { question: string; answer: string }[];
   tags: string[];
   imageCaptions: string[];
+  /** 새 글쓰기 기준으로 쓴 글이면 2. 발행 검사가 분량·FAQ 개수 기준을 빼고 봅니다. */
+  writingVersion?: 2;
+  /** 새 기준 글의 목표 검색어. */
+  keyword?: string;
 };
 
 export type PortfolioDraftProgress = {
@@ -128,7 +138,10 @@ function writingPrompt(input: {
   previousLength?: number;
   /** 장표에서 읽어낸 공개용 제목. 문서가 무엇에 대한 것인지 알려 줍니다. */
   publicTitles?: string[];
+  /** 새 글쓰기 기준. 없으면 예전 방식(분량·H2·FAQ 개수)으로 씁니다. */
+  writing?: PortfolioWriting | null;
 }) {
+  const writing = input.writing || null;
   return `당신은 기획 전문가가 이끄는 울림컴퍼니의 디자인 포트폴리오 편집자입니다.
 실제 완성 문서의 시각 판정만 근거로 네이버 디자인 블로그에 올릴 비공개 검토 초안을 작성하세요.
 
@@ -178,18 +191,19 @@ ${JSON.stringify(input.existingTitles.slice(0, 30))}
 - 원본 파일명, 내부 페이지·슬라이드 번호, 검수용 인덱스, 자동 판정 과정은 절대 노출하지 않습니다.
 - 완성작을 깎아내리는 비평, 보완점, 아쉬운 점을 별도 문단으로 만들지 않습니다. 확인된 강점과 울림의 기획 의도를 중심으로 설명합니다.
 - "모범적", "완벽한", "압도적", "훌륭한" 같은 근거 없는 자화자찬을 줄이고, 화면에서 확인되는 구체적인 구성으로 전문성을 보여줍니다.
-- 본문은 공백 제외 2,800~3,500자를 목표로 하며, 절대 2,500자 아래로 쓰지 않습니다.
+${writing ? "" : `- 본문은 공백 제외 2,800~3,500자를 목표로 하며, 절대 2,500자 아래로 쓰지 않습니다.
 - H2는 5개 이상 사용하고, 각 H2 아래에 서로 다른 관점의 설명 문단을 최소 2개씩 작성해 전체 문단을 12개 이상으로 구성합니다.
-- 다량 문서의 강점은 한 장의 화려함보다 수십 페이지에 걸친 정보 구조, 반복 원칙, 구간별 변주와 읽는 흐름에 있습니다. 이 점을 구체적으로 해설합니다.
+`}- 다량 문서의 강점은 한 장의 화려함보다 수십 페이지에 걸친 정보 구조, 반복 원칙, 구간별 변주와 읽는 흐름에 있습니다. 이 점을 구체적으로 해설합니다.
 - 이미지 태그는 넣지 않습니다. 시스템이 문단 사이에 완성 목업 ${input.bodyImageCount}장을 자동 배치합니다.
-- FAQ는 실제 의뢰 고객이 물을 법한 질문과 현실적인 답변 4개로 작성합니다.
-- 제목에 "포트폴리오", 내부 채널명, 파일명을 기계적으로 붙이지 말고 프로젝트의 기획적 차별점을 드러냅니다.
-${FRIENDLY_EDITORIAL_STYLE_RULES}
+${writing ? "" : `- FAQ는 실제 의뢰 고객이 물을 법한 질문과 현실적인 답변 4개로 작성합니다.
+`}- 제목에 "포트폴리오", 내부 채널명, 파일명을 기계적으로 붙이지 말고 프로젝트의 기획적 차별점을 드러냅니다.
+${writing ? `${portfolioWritingPrompt(writing)}
+${NEW_EDITORIAL_STYLE_RULES}` : FRIENDLY_EDITORIAL_STYLE_RULES}
 ${input.previousIssues?.length ? `이전 결과에서 아래 문제가 있었습니다. 이번에는 반드시 고치세요.
 ${input.previousIssues.map((issue) => `- ${issue}`).join("\n")}
-${input.previousLength ? `- 지난 본문은 공백 제외 ${input.previousLength}자였습니다. 최소 ${Math.max(400, 2900 - input.previousLength)}자를 더 써서 2,900자 이상으로 만드세요.` : ""}
+${input.previousLength && !writing ? `- 지난 본문은 공백 제외 ${input.previousLength}자였습니다. 최소 ${Math.max(400, 2900 - input.previousLength)}자를 더 써서 2,900자 이상으로 만드세요.` : ""}
 괄호 안에 적힌 표현이 있다면 그 문장을 통째로 다른 말로 바꾸세요. 같은 낱말을 다시 쓰면 또 걸립니다.
-분량은 문장을 늘려서 채우지 말고, 이미지에서 확인한 장표를 하나 더 골라 그 구성과 의도를 새 문단으로 설명해 채우세요.` : ""}
+${writing ? "" : "분량은 문장을 늘려서 채우지 말고, 이미지에서 확인한 장표를 하나 더 골라 그 구성과 의도를 새 문단으로 설명해 채우세요."}` : ""}
 
 반드시 JSON만 반환하세요:
 {
@@ -202,7 +216,7 @@ ${input.previousLength ? `- 지난 본문은 공백 제외 ${input.previousLengt
 }`;
 }
 
-function draftIssues(draft: PortfolioDraft) {
+function draftIssues(draft: PortfolioDraft, writing: PortfolioWriting | null = null) {
   // 포트폴리오 원고도 문장마다 줄을 바꿔 저장합니다. 다른 채널과 같은 모습이 됩니다.
   const bodyHtml = insertSentenceBreaks(safeDraftHtml(draft.bodyHtml || ""));
   const plainLength = clean(bodyHtml).replace(/\s/g, "").length;
@@ -219,12 +233,16 @@ function draftIssues(draft: PortfolioDraft) {
     paragraphCount,
     faqCount,
     issues: [
-      ...(plainLength < 2500 ? [`본문이 ${plainLength}자로 짧음`] : []),
-      ...(plainLength > 3500 ? [`본문이 ${plainLength}자로 김`] : []),
-      ...(h2Count < 5 ? [`H2가 ${h2Count}개뿐임`] : []),
-      ...(paragraphCount < 12 ? [`설명 문단이 ${paragraphCount}개뿐임`] : []),
-      ...(faqCount < 4 ? [`FAQ가 ${faqCount}개뿐임`] : []),
-      ...editorialPublicationIssues("portfolio", { ...draft, bodyHtml }),
+      // 새 기준은 분량·소제목·FAQ 개수를 세지 않습니다. 순서를 다 채우면 끝입니다.
+      ...(writing ? [] : [
+        ...(plainLength < 2500 ? [`본문이 ${plainLength}자로 짧음`] : []),
+        ...(plainLength > 3500 ? [`본문이 ${plainLength}자로 김`] : []),
+        ...(h2Count < 5 ? [`H2가 ${h2Count}개뿐임`] : []),
+        ...(paragraphCount < 12 ? [`설명 문단이 ${paragraphCount}개뿐임`] : []),
+        ...(faqCount < 4 ? [`FAQ가 ${faqCount}개뿐임`] : []),
+      ]),
+      ...(writing && faqCount > 3 ? [`FAQ가 ${faqCount}개로 많음(3개 이하)`] : []),
+      ...editorialPublicationIssues("portfolio", { ...draft, bodyHtml, ...(writing ? { writingVersion: 2 as const } : {}) }),
       ...(internalReferenceCount ? [`내부 슬라이드·페이지 번호가 ${internalReferenceCount}곳 노출됨`] : []),
       ...(!draft.title?.trim() ? ["제목 누락"] : []),
       ...(!draft.summary?.trim() ? ["요약 누락"] : []),
@@ -240,8 +258,16 @@ export async function createPortfolioDraft(input: {
   progress?: PortfolioDraftProgress;
   onProgress?: (progress: PortfolioDraftProgress) => Promise<void> | void;
   shouldYield?: () => boolean;
+  /** 이 글의 작업 항목. 직원이 적은 사례 메모를 찾을 때 씁니다. */
+  workItemId?: string | null;
+  /** 비워 두면 글쓰기 기준 스위치를 보고 정합니다. null 이면 예전 방식. */
+  writing?: PortfolioWriting | null;
 }) {
   yieldPortfolioCheckpointIfNeeded(input.shouldYield);
+  // 스위치를 못 읽어도 글은 씁니다. 그때는 예전 방식입니다.
+  const writing = input.writing !== undefined
+    ? input.writing
+    : await portfolioWritingFor(input.review.documentType, input.publicTitles, input.workItemId).catch(() => null);
   const admin = contentAdmin();
   const { data: existing } = await admin.from("content_work_items")
     .select("title")
@@ -261,7 +287,7 @@ export async function createPortfolioDraft(input: {
   console.info(`[portfolio-draft] attached ${visionParts.length} mockup image(s) for the writer`);
   let generated: PortfolioDraft | null = input.progress?.generated || null;
   let validation: ReturnType<typeof draftIssues> | null = generated
-    ? draftIssues(generated)
+    ? draftIssues(generated, writing)
     : null;
   const completedAttempts = Math.max(0, Math.min(3, Number(input.progress?.attempt || 0)));
   for (let attempt = completedAttempts; attempt < 3; attempt += 1) {
@@ -276,6 +302,7 @@ export async function createPortfolioDraft(input: {
           previousIssues: validation?.issues,
           previousLength: validation?.plainLength,
           publicTitles: input.publicTitles,
+          writing,
         }),
       },
     ], {
@@ -288,7 +315,7 @@ export async function createPortfolioDraft(input: {
       attempts: 1,
       jsonAttempts: 1,
     });
-    validation = draftIssues(generated);
+    validation = draftIssues(generated, writing);
     if (input.onProgress) {
       await input.onProgress({ attempt: attempt + 1, generated, validation });
     }
@@ -296,11 +323,11 @@ export async function createPortfolioDraft(input: {
   }
   if (!generated || !validation) throw new Error("포트폴리오 본문 생성 결과가 비어 있습니다.");
 
-  const bodyHtml = interleaveFigures(
+  const bodyHtml = `${interleaveFigures(
     validation.bodyHtml,
     bodyAssets,
     generated.imageCaptions || [],
-  );
+  )}${writing ? portfolioContactSection(writing) : ""}`;
   const portfolioIssues = validatePortfolioBodyHtml(bodyHtml, {
     minimumFigures: Math.max(1, bodyAssets.length),
   });
@@ -317,6 +344,7 @@ export async function createPortfolioDraft(input: {
       })),
       tags: (generated.tags || []).map(String).slice(0, 12),
       imageCaptions: (generated.imageCaptions || []).map(String).slice(0, bodyAssets.length),
+      ...(writing ? { writingVersion: 2 as const, keyword: writing.keyword } : {}),
     },
     validation: {
       plainLength: validation.plainLength,
