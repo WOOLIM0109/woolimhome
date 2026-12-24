@@ -59,7 +59,9 @@ async function mapAll(subjects) {
     const answer = await ask(batch);
     calls.push({ subjects: batch.length, finishReason: answer.finishReason, ms: answer.ms, usage: answer.usage });
     if (answer.finishReason !== "STOP") throw new Error(`답이 끝까지 오지 않았습니다: ${answer.finishReason}`);
-    for (const [key, value] of normalizeFieldMappings(JSON.parse(answer.text), batch)) mapped.set(key, value);
+    const { mapped: got, missing } = normalizeFieldMappings(JSON.parse(answer.text), batch);
+    if (missing.length) throw new Error(`답이 빠진 대상: ${missing.join(", ")}`);
+    for (const [key, value] of got) mapped.set(key, value);
   }
   return { mapped, calls };
 }

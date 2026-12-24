@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 const COUNTS = ["subjects", "pending", "mapped", "empty", "failed", "calls", "remaining", "dropped"] as const;
-const FLAGS = ["budgetSkipped", "stoppedForTime", "profilesSkipped"] as const;
+const FLAGS = ["budgetSkipped", "stoppedForTime", "profilesSkipped", "deferred"] as const;
 
 /** 분야 트리로 옮기기 (저장만). 숫자만 돌려준다 — 문구·회사 이름·오류 본문은 내보내지 않는다. */
 export async function GET(request: Request) {

@@ -204,15 +204,19 @@ export function fieldMappingPrompt(subjects: readonly FieldSubject[]) {
   return `${fieldMappingInstructions()}\n\n${body.join("\n")}`;
 }
 
-/** 대상을 호출 단위로 나눈다. 문구가 많은 대상 하나는 혼자 한 묶음이 된다. */
-export function fieldMappingBatches(subjects: readonly FieldSubject[]) {
+/**
+ * 대상을 호출 단위로 나눈다. 문구가 많은 대상 하나는 혼자 한 묶음이 된다.
+ * 한 번 실패했던 대상은 `limits` 로 작게 묶어 다시 부른다 — 같이 실패한 대상끼리 또 한 묶음이 되지 않게.
+ */
+export function fieldMappingBatches(subjects: readonly FieldSubject[],
+  limits: { subjects: number; phrases: number } = { subjects: FIELD_MAPPING_BATCH_SUBJECTS, phrases: FIELD_MAPPING_BATCH_PHRASES }) {
   const batches: FieldSubject[][] = [];
   let current: FieldSubject[] = [], phrases = 0;
   for (const raw of subjects) {
     const subject = cleanSubject(raw);
     if (!subject.phrases.length) continue;
-    if (current.length && (current.length >= FIELD_MAPPING_BATCH_SUBJECTS
-      || phrases + subject.phrases.length > FIELD_MAPPING_BATCH_PHRASES)) {
+    if (current.length && (current.length >= limits.subjects
+      || phrases + subject.phrases.length > limits.phrases)) {
       batches.push(current); current = []; phrases = 0;
     }
     current.push(subject);
@@ -242,8 +246,8 @@ export const FIELD_MAPPING_RESPONSE_SCHEMA = {
 };
 
 export class FieldMappingInvalid extends Error {
-  readonly code: "FIELD_MAPPING_SHAPE" | "FIELD_MAPPING_MISSING_REF";
-  constructor(code: "FIELD_MAPPING_SHAPE" | "FIELD_MAPPING_MISSING_REF") {
+  readonly code: "FIELD_MAPPING_SHAPE";
+  constructor(code: "FIELD_MAPPING_SHAPE") {
     super(code);
     this.code = code;
   }
@@ -256,11 +260,13 @@ function codes(value: unknown) {
 /**
  * 받은 답을 대상마다 다듬는다.
  *
- * - 문구 번호가 하나라도 빠지면 그 묶음 전체를 실패로 본다 (빠진 문구를 '분야 없음' 으로 읽으면
- *   '산업 잎 0개 → 제외 안 함' 으로 조용히 넘어가 버린다).
+ * - 문구 번호가 하나라도 빠진 **대상**은 옮기지 못한 것으로 본다 (`missing`). 빠진 문구를 '분야 없음' 으로
+ *   읽으면 '산업 잎 0개 → 제외 안 함' 으로 조용히 넘어가 버린다. 같은 묶음의 다른 대상은 그대로 쓴다.
+ * - 답 모양부터 틀리면 묶음 전체를 쓸 수 없다 (`FIELD_MAPPING_SHAPE`).
  * - 트리에 없는 코드, 칸에 허락되지 않은 코드는 버리고 센다.
  */
-export function normalizeFieldMappings(parsed: unknown, subjects: readonly FieldSubject[]): Map<string, FieldMapping> {
+export function normalizeFieldMappings(parsed: unknown, subjects: readonly FieldSubject[]):
+  { mapped: Map<string, FieldMapping>; missing: string[] } {
   const results = parsed && typeof parsed === "object" && !Array.isArray(parsed)
     ? (parsed as { results?: unknown }).results : undefined;
   if (!Array.isArray(results)) throw new FieldMappingInvalid("FIELD_MAPPING_SHAPE");
@@ -271,12 +277,13 @@ export function normalizeFieldMappings(parsed: unknown, subjects: readonly Field
     if (ref && !byRef.has(ref)) byRef.set(ref, item as Record<string, unknown>);
   }
   const out = new Map<string, FieldMapping>();
+  const missing: string[] = [];
   for (const raw of subjects) {
     const subject = cleanSubject(raw);
+    if (subject.phrases.some((_, index) => !byRef.has(`${subject.key}#${index}`))) { missing.push(subject.key); continue; }
     let dropped = 0;
     const phrases = subject.phrases.map((phrase, index) => {
-      const answer = byRef.get(`${subject.key}#${index}`);
-      if (!answer) throw new FieldMappingInvalid("FIELD_MAPPING_MISSING_REF");
+      const answer = byRef.get(`${subject.key}#${index}`)!;
       const allowed = ALLOWED[phrase.source];
       const keep = (list: string[], ok: (code: string) => boolean) => {
         const kept = [...new Set(list.filter(ok))];
@@ -294,7 +301,7 @@ export function normalizeFieldMappings(parsed: unknown, subjects: readonly Field
     });
     out.set(subject.key, { tree_version: FIELD_TREE_VERSION, prompt_version: FIELD_MAPPING_PROMPT_VERSION, phrases, dropped });
   }
-  return out;
+  return { mapped: out, missing };
 }
 
 export type FieldTestCase = {
