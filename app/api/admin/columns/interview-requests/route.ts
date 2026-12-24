@@ -54,6 +54,23 @@ export async function POST(request: Request) {
   }
 }
 
+/** 대기 중인 요청서만 지웁니다. 완료한 것은 인터뷰를 했다는 기록이라 남깁니다. */
+export async function DELETE(request: Request) {
+  const user = await adminUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const id = new URL(request.url).searchParams.get("id") || "";
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "지울 요청서를 확인해 주세요." }, { status: 400 });
+  const { data, error } = await createAdminClient()
+    .from("column_interview_requests")
+    .delete()
+    .eq("id", id)
+    .eq("status", "pending")
+    .select("id");
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!data?.length) return NextResponse.json({ error: "대기 중인 요청서만 지울 수 있습니다." }, { status: 404 });
+  return NextResponse.json({ deleted: true });
+}
+
 export async function PATCH(request: Request) {
   const user = await adminUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

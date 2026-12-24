@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { generateColumn } from "@/lib/columns/generate";
 import { GeminiAutomationBlocked, runBudgetedGeminiAutomation } from "@/lib/gemini/automation";
-import { ensureInterviewRequest } from "@/lib/columns/interview-requests";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   COLUMN_CATCHUP_LOOKBACK_DAYS,
@@ -117,15 +116,14 @@ export async function GET(request: Request) {
     .select("id,use_count").eq("approved", true).lt("use_count", 3);
   if (knowledgeError) return NextResponse.json({ error: knowledgeError.message }, { status: 500 });
   const hasKnowledge = Boolean(knowledge?.length);
-  const interviewRequest = await ensureInterviewRequest({ createdBy: AUTOMATION_EMAIL });
 
   if (existing) {
-    await completeRun("skipped", { aiCalls: 0, reason: "Already scheduled", scheduleKey, interviewRequest });
-    return NextResponse.json({ skipped: true, aiCalls: 0, reason: "Already scheduled", interviewRequest });
+    await completeRun("skipped", { aiCalls: 0, reason: "Already scheduled", scheduleKey });
+    return NextResponse.json({ skipped: true, aiCalls: 0, reason: "Already scheduled" });
   }
   if (day === 6 && !hasKnowledge) {
-    await completeRun("skipped", { aiCalls: 0, reason: "Expert knowledge depleted", interviewRequest });
-    return NextResponse.json({ skipped: true, aiCalls: 0, reason: "Expert knowledge depleted", interviewRequest });
+    await completeRun("skipped", { aiCalls: 0, reason: "Expert knowledge depleted" });
+    return NextResponse.json({ skipped: true, aiCalls: 0, reason: "Expert knowledge depleted" });
   }
 
   const formatHint = formatHintForDay(day, hasKnowledge);
@@ -155,7 +153,6 @@ export async function GET(request: Request) {
       aiCalls: 0,
       scheduleKey,
       markerId: marker.data.id,
-      interviewRequest,
       reason: "자동 생성이 꺼져 있어 일정만 준비했습니다.",
     };
     await completeRun("completed", metrics);
@@ -202,7 +199,6 @@ export async function GET(request: Request) {
       code: "COLUMN_AUTO_GENERATION_ON",
       aiCalls: 6 + caughtUp * 6,
       scheduleKey,
-      interviewRequest,
       caughtUp,
       catchupReason,
       blocked: Boolean(result?.blocked),
@@ -219,7 +215,6 @@ export async function GET(request: Request) {
       code: budgetBlocked ? "GEMINI_BUDGET_EXCEEDED" : "COLUMN_AUTO_GENERATION_FAILED",
       aiCalls: 0,
       scheduleKey,
-      interviewRequest,
       reason: message,
     };
     await completeRun("skipped", metrics);

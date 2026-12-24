@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ChevronDown, Clipboard, FileText, Mic, Printer, RefreshCw } from "lucide-react";
+import { CheckCircle2, ChevronDown, Clipboard, FileText, Mic, Printer, RefreshCw, Trash2 } from "lucide-react";
 import { EXPERTISE_AREAS } from "@/lib/columns/interview-requests";
 import type { ExpertiseArea, InterviewRequest } from "@/lib/columns/types";
 
@@ -64,6 +64,14 @@ export default function InterviewRequests() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: item.id, status: "completed" }),
     });
+    await load();
+  };
+
+  const remove = async (item: InterviewRequest) => {
+    if (!window.confirm(`「${item.title}」 요청서를 지울까요? 되돌릴 수 없습니다.`)) return;
+    const response = await fetch(`/api/admin/columns/interview-requests?id=${item.id}`, { method: "DELETE" });
+    const result = await response.json().catch(() => ({}));
+    setNotice(response.ok ? "요청서를 지웠습니다." : result.error || "요청서를 지우지 못했습니다.");
     await load();
   };
 
@@ -170,6 +178,9 @@ export default function InterviewRequests() {
                 </a>
                 <button type="button" onClick={() => void complete(item)} className="inline-flex items-center gap-2 rounded-sm border bg-white px-4 py-2.5 font-bold">
                   <CheckCircle2 size={17} /> 인터뷰 완료 처리
+                </button>
+                <button type="button" onClick={() => void remove(item)} className="inline-flex items-center gap-2 rounded-sm border bg-white px-4 py-2.5 font-bold text-[var(--muted)]">
+                  <Trash2 size={17} /> 지우기
                 </button>
               </div>
             </div>
