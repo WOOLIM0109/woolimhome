@@ -38,7 +38,7 @@ import {
  * 겹쳐 돌지 않게 10분 간격에 한 번이 최대 300초다. 겹치더라도 **같은 값으로 옮겨 둔 결과는 실패로 덮지 않는다.**
  */
 
-export const FIELD_MAPPING_CALLS_PER_RUN = 2;
+export const FIELD_MAPPING_CALLS_PER_RUN = 5;
 export const FIELD_MAPPING_DAILY_RESERVE = 20;
 /** 기본 상한(월 500번 · $20)의 약 3분의 1과 4분의 1. 월말에 요건 뽑기·원고가 멈추지 않게 남긴다. */
 export const FIELD_MAPPING_MONTHLY_RESERVE = 150;
