@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, RotateCcw, Search, Sparkles, Trash2, Upload } from "lucide-react";
 import StatusBadge from "./StatusBadge";
+import StoryMaterials from "./StoryMaterials";
+import { itemNoteRef } from "@/lib/content-ops/case-note";
 import { portfolioDisplayState } from "@/lib/portfolio/display-state";
 import { portfolioStallState } from "@/lib/portfolio/stall-state";
 import ProductionMockupEditor from "./ProductionMockupEditor";
@@ -118,6 +120,9 @@ type WorkItem = {
         keyEntities?: string[];
       };
     };
+    /** 새 기준 글의 편성 칸. 사례 메모가 여기에 붙습니다. */
+    writingPlan?: { topicId?: string | null };
+    trial?: boolean;
     pendingRevision?: {
       note?: string;
       requestedAt?: string;
@@ -1596,6 +1601,22 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
               ))}
             </div>
           ) : null}
+          {item.status !== "published" && !item.metadata?.trial && item.metadata?.generated?.bodyHtml
+            && (item.format === "portfolio" || item.metadata.writingPlan?.topicId) && (
+            <StoryMaterials
+              noteRef={item.format === "portfolio" ? itemNoteRef(item.id) : item.metadata.writingPlan!.topicId!}
+              portfolio={item.format === "portfolio"}
+              canRewrite={item.status === "review_required" || item.status === "on_hold"}
+              rewriting={draftRewritingId === item.id || regeneratingId === item.id}
+              onRewrite={() => void (item.format === "portfolio"
+                ? rewriteDraftOnly(item)
+                : update(item.id, {
+                  action: "regenerate",
+                  // 요청을 적어 보내야 주제와 조사해 둔 사실을 그대로 두고 다시 씁니다.
+                  review_note: "사례 메모의 실제 이야기를 본문에 녹여 주세요. 주제와 확인된 사실은 그대로 둡니다.",
+                }))}
+            />
+          )}
           {item.metadata?.generated?.bodyHtml && (
             <details className="mt-5 rounded-xl border border-[var(--line)] bg-white p-5">
               <summary className="cursor-pointer font-bold">이미지가 배치된 글 전체 미리보기</summary>

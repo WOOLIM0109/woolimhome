@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { authenticatedAdmin } from "@/lib/content-ops/data";
+import { isItemNoteRef } from "@/lib/content-ops/case-note";
 import { addPlanImage, listPlanImages, PlanImageError, removePlanImage } from "@/lib/planner/images";
 
 export const runtime = "nodejs";
@@ -41,6 +42,10 @@ export async function POST(request: Request) {
   const topicId = form?.get("topicId");
   const files = (form?.getAll("files") || []).filter((value): value is File => value instanceof File);
   if (typeof topicId !== "string" || !files.length) return json({ error: "올릴 이미지를 골라 주세요." }, 400);
+  // 후기 캡처에는 이름과 프로필 사진이 들어 있기 쉽습니다. 외주 작가에게 넘어가기 전에 확인을 받습니다.
+  if (isItemNoteRef(topicId) && form?.get("masked") !== "yes") {
+    return json({ error: "이름·프로필 사진·회사명을 가렸는지 확인해 주세요." }, 400);
+  }
   try {
     for (const file of files) await addPlanImage(topicId, file, user.email);
     return json({ images: await listPlanImages([topicId]) });

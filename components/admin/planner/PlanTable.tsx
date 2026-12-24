@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import TopicTools, { type PlanImageView } from "./TopicTools";
 import IntentBox from "./IntentBox";
+import CaseNoteBox from "./CaseNoteBox";
 import type { SearchIntent } from "@/lib/content-ops/search-intent";
 import { clashingIds, planDifferences } from "@/lib/planner/board";
 import { BLOG_LABELS, REUSE_CHANNELS, dayLabel, mondayOf, monthLabel, reuseLabel, weekLabel } from "@/lib/planner/labels";
@@ -161,6 +162,15 @@ export default function PlanTable({
       .then((payload: { intents: Record<string, SearchIntent> }) => { if (!cancelled) setIntents(payload.intents || {}); });
     return () => { cancelled = true; };
   }, [intentKey]);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!imageTopicKey) return;
+    let cancelled = false;
+    void fetch(`/api/admin/planner/notes?refs=${encodeURIComponent(imageTopicKey)}`, { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : { notes: {} }))
+      .then((payload: { notes: Record<string, string> }) => { if (!cancelled) setNotes(payload.notes || {}); });
+    return () => { cancelled = true; };
+  }, [imageTopicKey]);
   const [filter, setFilter] = useState<BlogChannel | "all">("all");
   const [editingId, setEditingId] = useState<string | null>(null);
   const editable = role === "staff" && plan.stage === "staff";
@@ -237,7 +247,8 @@ export default function PlanTable({
                         {topic.category}
                         {topic.keyword && ` · ${topic.keyword} 월 ${topic.monthlySearch?.toLocaleString("ko-KR") ?? "-"}회`}
                       </p>
-                      <p className={`mt-1 font-bold ${gone ? "line-through" : ""}`}>{topic.title}</p>
+                      <p className={`mt-1 font-bold ${gone ? "line-through" : ""}`}>{topic.keyword ? topic.title : "어떤 작업물을 쓸지 그날 자동으로 고릅니다"}</p>
+                      {!topic.keyword && <p className="mt-1 text-sm text-[var(--muted)]">제목은 작업물이 정해진 뒤 새 기준(검색어 + 사례 이야기)으로 붙습니다. 사례 메모와 후기 이미지는 그 뒤 「검토 요청」의 글에서 넣습니다.</p>}
                       <p className="mt-1 text-sm text-[var(--muted)]">다시 쓰기: {reuseLabel(topic)}{topic.materials.length > 0 && ` · 있으면 좋은 것: ${topic.materials.join(", ")}`}</p>
                       {state && <p className="mt-2 text-sm font-bold text-[#c2571a]">{gone ? "뺀 칸 (승인 전)" : "고친 칸 (승인 전)"}</p>}
                       {!gone && clashes.has(topic.id) && role === "staff" && <p className="mt-2 text-sm font-bold text-[#b91c1c]">같은 날 같은 블로그에 글이 두 편입니다.</p>}
@@ -269,6 +280,16 @@ export default function PlanTable({
                       intent={intents[topic.keyword.replace(/\s/g, "")] || null}
                       onIntent={(keyword, next) => setIntents((current) => ({ ...current, [keyword.replace(/\s/g, "")]: next }))}
                     />
+                  )}
+                  {live && !gone && topic.keyword && (
+                    <div className="mb-3 md:ml-[154px]">
+                      <CaseNoteBox
+                        noteRef={topic.id}
+                        note={notes[topic.id] || ""}
+                        hint={`${dayLabel(topic.date)} 오전 ${topic.channel === "naver_design" ? 9 : 10}시 전에 저장하면 글에 들어갑니다. 편성을 승인한 뒤에도 적을 수 있습니다.`}
+                        onSaved={(ref, next) => setNotes((current) => ({ ...current, [ref]: next }))}
+                      />
+                    </div>
                   )}
                   {live && !gone && topic.keyword && (
                     <TopicTools

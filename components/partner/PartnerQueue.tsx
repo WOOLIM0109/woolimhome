@@ -660,8 +660,10 @@ export default function PartnerQueue({ onUnauthorized }: { onUnauthorized: () =>
 
                   {(item.planImages?.length ?? 0) > 0 && (
                     <section className="mt-5 rounded-2xl border border-[var(--line)] p-4 sm:p-5">
-                      <h4 className="text-sm font-bold">글에 넣을 이미지 (울림 직원이 올림)</h4>
-                      <p className="mt-1 text-xs text-[var(--muted)]">글 흐름에 맞는 곳에 넣어 주세요. 본문에 자리 표시는 없습니다.</p>
+                      <h4 className="text-sm font-bold">{item.format === "portfolio" ? "고객 후기 이미지 (울림 직원이 올림)" : "글에 넣을 이미지 (울림 직원이 올림)"}</h4>
+                      <p className="mt-1 text-xs text-[var(--muted)]">{item.format === "portfolio"
+                        ? "글 끝, 「상담할 때 보내 주시면 좋은 것」 바로 위에 넣어 주세요. 본문에 자리 표시는 없습니다."
+                        : "글 흐름에 맞는 곳에 넣어 주세요. 본문에 자리 표시는 없습니다."}</p>
                       <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                         {item.planImages!.map((image) => (
                           <div key={image.id} className="overflow-hidden rounded-2xl border border-[var(--line)]">
