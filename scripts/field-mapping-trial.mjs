@@ -32,7 +32,7 @@ async function ask(subjects) {
     body: JSON.stringify({
       contents: [{ role: "user", parts: [{ text: fieldMappingPrompt(subjects) }] }],
       generationConfig: {
-        thinkingConfig: { thinkingLevel: "low" },
+        thinkingConfig: { thinkingLevel: option("--thinking") || "low" },
         responseMimeType: "application/json",
         responseJsonSchema: structuredClone(FIELD_MAPPING_RESPONSE_SCHEMA),
         maxOutputTokens: FIELD_MAPPING_RESPONSE_MAX_TOKENS,
