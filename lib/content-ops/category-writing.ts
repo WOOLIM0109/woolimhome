@@ -1,4 +1,5 @@
 // 테스트가 이 파일을 그대로 실행합니다. @/ 별칭 대신 상대 경로를 씁니다.
+import { cleanSourceKey, inquiryUrl } from "../inquiries/source.ts";
 import type { EditorialSlot } from "./types.ts";
 import { searchIntentPlanningPrompt, type SearchIntent } from "./search-intent.ts";
 
@@ -124,17 +125,21 @@ function escapeHtml(value: string) {
  * 모델에게 쓰게 하지 않고 코드로 붙입니다. 모델이 쓰면 글마다 말이 달라지고,
  * 주민등록등본 같은 민감한 서류를 보내 달라고 쓰기도 합니다.
  */
-export function contactSectionHtml(key: WritingRuleKey) {
+export function contactSectionHtml(key: WritingRuleKey, source?: { channel: "consulting" | "design"; key: string }) {
   const rule: WritingRule = WRITING_RULES[key];
   const link = `<a href="${KAKAO_URL}" target="_blank" rel="noopener noreferrer">울림컴퍼니 카카오톡</a>`;
+  // 주소에 글 표시를 붙여, 어느 글을 보고 문의했는지 압니다. 카톡은 표시를 붙일 수 없습니다.
+  const form = source && cleanSourceKey(source.key)
+    ? `<p>카카오톡이 불편하시면 <a href="${escapeHtml(inquiryUrl(source.channel, source.key))}" target="_blank" rel="noopener noreferrer">상담 신청</a>으로 남겨 주셔도 됩니다.</p>`
+    : "";
   if (rule.shortContact) {
-    return `<p>막히는 곳이 있으면 ${link}으로 ${escapeHtml(rule.sendItems[1])}만 보내 주세요.</p>`;
+    return `<p>막히는 곳이 있으면 ${link}으로 ${escapeHtml(rule.sendItems[1])}만 보내 주세요.</p>${form}`;
   }
   const items = rule.sendItems.map((item) => `<li>${escapeHtml(item)}</li>`).join("");
   return `<h2>상담할 때 보내 주시면 좋은 것</h2>`
     + `<p>${link}으로 아래를 보내 주시면 바로 볼 수 있습니다.</p>`
     + `<ol>${items}</ol>`
-    + "<p>다 없어도 괜찮습니다. 있는 것만 보내 주세요.</p>";
+    + `<p>다 없어도 괜찮습니다. 있는 것만 보내 주세요.</p>${form}`;
 }
 
 /** 본문을 쓸 때 붙이는 새 기준. 예전 분량·형식 조건을 대신합니다. */

@@ -51,6 +51,8 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "공고·성과",
     items: [
       { href: "/admin/program-review", label: "공고 검토" },
+      { href: "/admin/inquiries", label: "문의 온 곳" },
+      { href: "/admin/keywords", label: "검색어 보고서" },
       { href: "/admin/bot-traffic", label: "봇 트래픽" },
     ],
   },

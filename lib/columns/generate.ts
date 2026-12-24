@@ -1,3 +1,4 @@
+import { withoutAnsweredKeyword } from "@/lib/planner/interview";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generateGeminiText, geminiRetryDecision } from "@/lib/gemini/client";
 import { parseGeminiJson } from "@/lib/gemini/json";
@@ -271,6 +272,7 @@ export async function generateColumn(input: {
   ]);
   const writingKnowledge = selectRotatingKnowledge(knowledge || [], KNOWLEDGE_PER_COLUMN).map((item) => ({
     ...item,
+    topic: withoutAnsweredKeyword(item.topic),
     raw_text: stripVerificationControlText(item.raw_text).slice(0, AI_INPUT_LIMITS.knowledgeRawText),
     perspective: stripVerificationControlText(item.perspective),
     case_evidence: stripVerificationControlText(item.case_evidence),

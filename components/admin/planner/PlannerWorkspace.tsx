@@ -8,7 +8,7 @@ import PlannerView from "./PlannerView";
 import RoleSwitch from "./RoleSwitch";
 import type { PlannerRole } from "./WeeklyProposals";
 
-type Loaded = PlannerState & { owner: boolean };
+type Loaded = PlannerState & { owner: boolean; mailed?: "sent" | "off" | "failed" | null };
 
 async function read(response: Response): Promise<Loaded> {
   const data = await response.json().catch(() => null);
@@ -103,6 +103,11 @@ export default function PlannerWorkspace() {
         <span className="mt-1 block text-[var(--muted)]">소식지 자료: {state.knowledgeAsOf ? `${state.knowledgeAsOf} 기준` : "아직 올라오지 않았습니다"}</span>
       </p>
       {alert}
+      {state.mailed && (
+        <p className="mt-6 border border-[var(--line)] p-4 font-semibold" role="status">
+          {state.mailed === "sent" ? "대표님께 승인 요청 메일을 보냈습니다." : "대표님께 올렸습니다. 알림 메일은 가지 않았으니 직접 말씀드려 주세요."}
+        </p>
+      )}
     <PlannerView
         key={state.month}
         role={shownRole}
@@ -129,7 +134,14 @@ export default function PlannerWorkspace() {
             <p className="font-bold">{monthLabel(state.month)} 편성이 아직 없습니다.</p>
             {state.month === "2027-01" ? (
               <button type="button" className="btn-gradient mt-5 h-12 px-6 font-bold text-white" onClick={() => act("start-plan")}>초안 불러오기</button>
-            ) : <p className="mt-2 text-[var(--muted)]">이 달은 지금 방식대로 글이 나갑니다.</p>}
+            ) : (
+              <>
+                <p className="mt-2 text-[var(--muted)]">매달 20일 새벽에 초안이 저절로 만들어집니다. 먼저 보고 싶으면 아래를 눌러 주세요. 초안이라 승인 전에는 글에 쓰이지 않습니다.</p>
+                <button type="button" disabled={busy} className="btn-gradient mt-5 h-12 px-6 font-bold text-white disabled:opacity-50" onClick={() => act("draft-plan")}>
+                  {busy ? "짜는 중 (1~2분)" : `${monthLabel(state.month)} 초안 짜기`}
+                </button>
+              </>
+            )}
           </div>
         )}
         emptyBoard={(

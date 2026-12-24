@@ -17,9 +17,11 @@ import {
   MessageSquareText,
   Newspaper,
   Palette,
+  PhoneIncoming,
   ShieldCheck,
   Star,
   Trash2,
+  TrendingUp,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -53,6 +55,8 @@ const ICONS: Record<string, LucideIcon> = {
   "/admin/reviews": FileCheck2,
   "/admin/schedule": CalendarDays,
   "/admin/program-review": FileSearch,
+  "/admin/inquiries": PhoneIncoming,
+  "/admin/keywords": TrendingUp,
   "/admin/bot-traffic": Bot,
   "/admin/editorial-maintenance": ShieldCheck,
   "/admin/retention": Trash2,

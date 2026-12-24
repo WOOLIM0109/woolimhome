@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { ArrowUpRight, Loader2, Send } from "lucide-react";
+import { FIRST_VISIT_KEY } from "@/components/FirstVisit";
+import { HEARD_OPTIONS } from "@/lib/inquiries/source";
 import styles from "@/app/contact/contact.module.css";
 import { site } from "@/data/site";
 
@@ -19,6 +21,14 @@ const CATEGORIES = [
   "기타문의",
 ];
 
+function firstVisit(): Record<string, unknown> {
+  try {
+    return JSON.parse(window.sessionStorage.getItem(FIRST_VISIT_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
 export default function ContactForm() {
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
@@ -35,7 +45,7 @@ export default function ContactForm() {
       const response = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(Object.fromEntries(formData)),
+        body: JSON.stringify({ ...Object.fromEntries(formData), visit: firstVisit() }),
       });
 
       if (!response.ok) {
@@ -118,6 +128,13 @@ export default function ContactForm() {
           </select>
         </Field>
 
+        <Field label="어떻게 알고 오셨나요?">
+          <select name="heard" defaultValue="" className="form-input">
+            <option value="">선택하지 않아도 됩니다</option>
+            {HEARD_OPTIONS.map((option) => <option key={option}>{option}</option>)}
+          </select>
+        </Field>
+
         <Field label="문의 내용" required>
           <textarea
             name="message"
@@ -148,7 +165,7 @@ export default function ContactForm() {
         <label className="flex items-start gap-3 text-base leading-7 text-[var(--muted)]">
           <input type="checkbox" required className="mt-1 h-4 w-4 accent-[var(--primary)]" />
           <span>
-            개인정보 수집·이용에 동의합니다. 입력하신 정보는 상담 답변 목적으로만 사용되며 목적 달성 후 파기됩니다.
+            개인정보 수집·이용에 동의합니다. 입력하신 정보는 상담 답변 목적으로만 사용되며 목적 달성 후 파기됩니다. 알게 된 경로는 이름 없이 건수만 셉니다.
           </span>
         </label>
 

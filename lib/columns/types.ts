@@ -85,6 +85,10 @@ export interface ExpertKnowledge {
 export interface InterviewQuestion {
   question: string;
   followUps: string[];
+  /** 편성표에 맞춘 질문지에만 있습니다. 어느 글에 들어갈 답인지. */
+  keyword?: string;
+  title?: string;
+  date?: string;
 }
 
 export interface InterviewRequest {

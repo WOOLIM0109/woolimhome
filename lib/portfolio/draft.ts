@@ -327,7 +327,7 @@ export async function createPortfolioDraft(input: {
     validation.bodyHtml,
     bodyAssets,
     generated.imageCaptions || [],
-  )}${writing ? portfolioContactSection(writing) : ""}`;
+  )}${writing ? portfolioContactSection(writing, input.workItemId) : ""}`;
   const portfolioIssues = validatePortfolioBodyHtml(bodyHtml, {
     minimumFigures: Math.max(1, bodyAssets.length),
   });

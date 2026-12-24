@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
 import { ensureInterviewRequest, EXPERTISE_AREAS } from "@/lib/columns/interview-requests";
+import { GeminiAutomationBlocked } from "@/lib/gemini/automation";
+import { createPlanInterviewRequest } from "@/lib/planner/interview-requests";
 import type { ExpertiseArea } from "@/lib/columns/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -33,6 +35,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "올바른 전문 분야를 선택해 주세요." }, { status: 400 });
   }
   try {
+    if (body.fromPlan === true) {
+      const result = await createPlanInterviewRequest(user.email || "admin");
+      return NextResponse.json(result, { status: result.created ? 201 : 200 });
+    }
     const result = await ensureInterviewRequest({
       createdBy: user.email || "admin",
       expertiseArea: area,
@@ -40,6 +46,7 @@ export async function POST(request: Request) {
     });
     return NextResponse.json(result, { status: result.created ? 201 : 200 });
   } catch (error) {
+    if (error instanceof GeminiAutomationBlocked) return NextResponse.json({ error: error.message }, { status: 429 });
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "인터뷰 요청서 생성에 실패했습니다." },
       { status: 500 },
