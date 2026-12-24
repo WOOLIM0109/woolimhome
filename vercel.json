@@ -59,6 +59,10 @@
     {
       "path": "/api/cron/program-review",
       "schedule": "*/2 0 * * 1-5"
+    },
+    {
+      "path": "/api/cron/program-review-fields",
+      "schedule": "*/10 1 * * 1-5"
     }
   ]
 }

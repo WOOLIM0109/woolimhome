@@ -24,6 +24,9 @@ const BASELINE = [
 ];
 const REVIEW_PATH = "/api/cron/program-review";
 const REVIEW_SCHEDULES = ["*/2 23 * * 0-4", "*/2 0 * * 1-5"];
+// 2026-12-25: 분야 트리로 옮기기 (저장만). 요건 검토 창(08~10시)이 끝난 뒤 평일 10시대에 10분마다.
+const FIELDS_PATH = "/api/cron/program-review-fields";
+const FIELDS_SCHEDULES = ["*/10 1 * * 1-5"];
 const pairKey = ([path, schedule]) => JSON.stringify([path, schedule]);
 
 function fieldValues(field, minimum, maximum) {
@@ -58,13 +61,15 @@ export function compileCron(expression) {
 
 export function verifyReviewCrons(config) {
   assert.ok(config && Array.isArray(config.crons), "Missing cron configuration");
-  assert.equal(config.crons.length, 15, "Expected thirteen preserved jobs plus two review jobs");
+  assert.equal(config.crons.length, 16, "Expected thirteen preserved jobs, two review jobs and one field-mapping job");
   for (const cron of config.crons) {
     assert.equal(typeof cron.path, "string");
     assert.equal(typeof cron.schedule, "string");
     compileCron(cron.schedule);
   }
-  const original = config.crons.filter(cron => cron.path !== REVIEW_PATH);
+  const original = config.crons.filter(cron => cron.path !== REVIEW_PATH && cron.path !== FIELDS_PATH);
+  assert.deepEqual(config.crons.filter(cron => cron.path === FIELDS_PATH).map(cron => cron.schedule), FIELDS_SCHEDULES,
+    "Unexpected field-mapping schedules");
   assert.deepEqual(original.map(cron => pairKey([cron.path, cron.schedule])).sort(), BASELINE.map(pairKey).sort(),
     "An existing cron path or schedule changed");
   const review = config.crons.filter(cron => cron.path === REVIEW_PATH);
