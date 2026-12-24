@@ -30,8 +30,10 @@ import {
  * 실패를 두 가지로 가른다 (검수 2026-12-25)
  *   - 답은 왔는데 쓸 수 없다(끊김·모양 틀림·문구 빠짐): 그 대상을 실패로 적고 하루 뒤 세 번까지만 다시.
  *     문구가 빠진 것은 **그 대상만** 실패다. 같은 묶음의 다른 대상은 그대로 저장한다.
- *   - 부르지 못했다(시간 초과·분당 제한·Google 쪽 오류·원장 오류): 아무것도 적지 않고 이번 실행을 그친다.
- *     횟수를 쓰지 않는다 — 며칠 불안정했다고 멀쩡한 대상이 굳지 않게.
+ *   - 부르다 났지만 **같은 묶음이면 또 날 수 있는** 실패(시간 초과 · 빈 답 · 요청 거부): 위와 같이 횟수를 쓴다.
+ *     안 쓰면 그 묶음이 날마다 맨 앞에서 몫을 버리고 뒤 대상을 막는다 (2차 검수). 다시 부를 때는 작게 묶여 풀린다.
+ *   - 정말 잠깐인 실패(분당 제한 · Google 서버 오류 · 원장 오류)와 계정 전체가 막힌 경우(잔액·잠금):
+ *     아무것도 적지 않고 이번 실행을 그친다. 횟수를 쓰지 않는다 — 며칠 불안정했다고 멀쩡한 대상이 굳지 않게.
  *
  * 겹쳐 돌지 않게 10분 간격에 한 번이 최대 300초다. 겹치더라도 **같은 값으로 옮겨 둔 결과는 실패로 덮지 않는다.**
  */
@@ -45,8 +47,11 @@ export const FIELD_MAPPING_OPERATION = "program-review-field-mapping";
 /** 크론 한 번은 300초. 저장·마무리 몫 30초를 남기고, 부르기 하나에는 남은 시간만큼만 준다. */
 const RUN_MS = 270_000;
 const SAVE_MARGIN_MS = 30_000;
-const MIN_CALL_MS = 45_000;
+/** 부르기 하나에는 늘 90초를 다 준다. 그만큼 안 남았으면 새로 부르지 않는다 (줄여 주면 중간에 끊겨 몫만 버린다). */
 const CALL_TIMEOUT_MS = 90_000;
+/** 기다리면 풀리는 실패와 계정 전체 실패. 대상 탓이 아니라 횟수를 쓰지 않는다. */
+const NOT_SUBJECT_FAULT = new Set(["GEMINI_RATE_LIMIT", "GEMINI_SERVER_ERROR", "GEMINI_QUOTA_EXHAUSTED",
+  "GEMINI_DISABLED", "GEMINI_APPROVAL_REQUIRED"]);
 const LIVE_DAYS = 60;
 const PAGE = 1000;
 /** 실패한 대상은 하루 뒤에 다시, 세 번까지만 부른다. 같은 문구로 계속 실패하면 사람이 본다. */
@@ -188,9 +193,9 @@ export function needsMapping(target: Pick<Target, "hash">, stored: Stored | unde
   return stored.attempts < MAX_ATTEMPTS && nowMs - Date.parse(stored.updated_at) >= RETRY_AFTER_MS;
 }
 
-/** 부르지 못한 실패. 아무것도 적지 않고 이번 실행을 그친다. */
-function isTransient(error: unknown) {
-  return !(error instanceof FieldMappingInvalid);
+/** 대상 탓으로 볼 실패의 이름. null 이면 적지 않고 그친다. */
+function subjectFault(error: unknown) {
+  return error instanceof FieldMappingCallFailed && !NOT_SUBJECT_FAULT.has(error.code) ? error.code : null;
 }
 
 export async function runFieldMappingTask(deps: FieldMappingDeps = {}) {
@@ -285,29 +290,29 @@ export async function runFieldMappingTask(deps: FieldMappingDeps = {}) {
   let done = 0;
   for (const batch of batches) {
     if (summary.calls >= allowed) break;
-    const timeLeft = deadline - clock() - SAVE_MARGIN_MS;
-    if (timeLeft < MIN_CALL_MS) { summary.stoppedForTime = true; break; }
+    if (deadline - clock() - SAVE_MARGIN_MS < CALL_TIMEOUT_MS) { summary.stoppedForTime = true; break; }
     const prompt = fieldMappingPrompt(batch);
     const targetsOf = (keys: readonly string[]) => keys.map((key) => byKey.get(key)!);
-    let answer: Answer;
+    const keys = batch.map((subject) => subject.key);
+    let answer: Answer | null = null;
+    let failure: string | null = null;
     try {
       summary.calls++;
-      answer = await gate(Math.ceil(prompt.length), () => ask(prompt, Math.min(CALL_TIMEOUT_MS, timeLeft)));
+      answer = await gate(Math.ceil(prompt.length), () => ask(prompt, CALL_TIMEOUT_MS));
     } catch (error) {
       if (error instanceof GeminiAutomationBlocked) { summary.calls--; summary.budgetSkipped = true; break; }
-      // 부르지 못했다. 적지 않고 그친다 (다음 실행이 같은 대상을 다시 본다).
-      if (isTransient(error)) { summary.deferred = true; break; }
-      throw error;
+      failure = subjectFault(error);
+      // 대상 탓이 아니다. 적지 않고 그친다 (다음 실행이 같은 대상을 다시 본다).
+      if (!failure) { summary.deferred = true; break; }
     }
-    const keys = batch.map((subject) => subject.key);
-    let failure: string | null = answer.finishReason === "MAX_TOKENS" ? "FIELD_MAPPING_MAX_TOKENS"
+    if (answer) failure = answer.finishReason === "MAX_TOKENS" ? "FIELD_MAPPING_MAX_TOKENS"
       : answer.finishReason !== "STOP" ? "FIELD_MAPPING_INCOMPLETE" : null;
     let parsed: unknown;
-    if (!failure) {
+    if (!failure && answer) {
       try { parsed = parseGeminiJson<unknown>(answer.text); }
       catch { failure = "FIELD_MAPPING_JSON_INVALID"; }
     }
-    if (!failure) {
+    if (!failure && answer) {
       try {
         const { mapped, missing } = normalizeFieldMappings(parsed, batch);
         await saveMapped([...mapped].map(([key, mapping]) => ({ target: byKey.get(key)!, mapping })));
