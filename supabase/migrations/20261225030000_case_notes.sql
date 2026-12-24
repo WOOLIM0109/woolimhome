@@ -22,3 +22,10 @@ alter table public.content_plan_images drop constraint content_plan_images_topic
 alter table public.content_plan_images add constraint content_plan_images_topic_id_check check (
   topic_id ~ '^20[0-9]{2}-[0-9]{2}-[0-9]{2}-naver_(consulting|design)$'
   or topic_id ~ '^item-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+
+-- AI가 이미지에서 읽은 내용. null 은 아직 안 읽음, 빈 글은 직원이 쓰지 않기로 한 것.
+alter table public.content_plan_images
+  add column reading text check (length(reading) <= 2000),
+  add column reading_source text check (reading_source in ('ai','staff')),
+  add column read_at timestamptz;
+grant update (reading, reading_source, read_at) on public.content_plan_images to service_role;

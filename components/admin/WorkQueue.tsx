@@ -1613,7 +1613,7 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
                 : update(item.id, {
                   action: "regenerate",
                   // 요청을 적어 보내야 주제와 조사해 둔 사실을 그대로 두고 다시 씁니다.
-                  review_note: "사례 메모의 실제 이야기를 본문에 녹여 주세요. 주제와 확인된 사실은 그대로 둡니다.",
+                  review_note: "사례 메모와 이미지에 담긴 실제 이야기를 본문에 녹여 주세요. 주제와 확인된 사실은 그대로 둡니다.",
                 }))}
             />
           )}

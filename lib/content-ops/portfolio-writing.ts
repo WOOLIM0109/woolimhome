@@ -1,5 +1,5 @@
 import { loadWritingMode } from "./writing-mode";
-import { loadCaseNote } from "@/lib/planner/case-notes";
+import { loadCaseMaterial } from "@/lib/planner/case-notes";
 import { loadSearchIntent } from "@/lib/planner/search-intents";
 import { itemNoteRef } from "./case-note";
 import { portfolioKeywordFor, portfolioWritingFrom, type PortfolioWriting } from "./portfolio-writing-rules";
@@ -29,6 +29,6 @@ export async function portfolioWritingFor(
   if (mode !== "new") return null;
   const keyword = portfolioKeywordFor(documentType, publicTitles);
   const intent = await loadSearchIntent(keyword).catch(() => null);
-  const caseNote = workItemId ? await loadCaseNote(itemNoteRef(workItemId)) : null;
-  return portfolioWritingFrom(keyword, intent, caseNote);
+  const material = workItemId ? await loadCaseMaterial(itemNoteRef(workItemId)) : null;
+  return portfolioWritingFrom(keyword, intent, material);
 }

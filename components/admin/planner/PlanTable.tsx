@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import TopicTools, { type PlanImageView } from "./TopicTools";
+import TopicTools from "./TopicTools";
+import type { PlanImageView } from "./PlanImages";
 import IntentBox from "./IntentBox";
 import CaseNoteBox from "./CaseNoteBox";
 import type { SearchIntent } from "@/lib/content-ops/search-intent";

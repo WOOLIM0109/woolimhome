@@ -19,7 +19,9 @@ const TYPES: Record<string, string> = { jpeg: "image/jpeg", png: "image/png", we
 const TOPIC_ID = /^20\d{2}-\d{2}-\d{2}-naver_(consulting|design)$/;
 const SIGNED_SECONDS = 60 * 60;
 
-export type PlanImage = { id: string; topicId: string; fileName: string; url: string; createdAt: string };
+export type PlanImage = { id: string; topicId: string; fileName: string; url: string; createdAt: string;
+  /** AI가 읽거나 직원이 고친 내용. null 이면 아직 읽지 않았습니다. */
+  reading: string | null; readingSource: "ai" | "staff" | null };
 
 export function validTopicId(value: unknown): value is string {
   return typeof value === "string" && TOPIC_ID.test(value);
@@ -39,7 +41,7 @@ export async function listPlanImages(topicIds: string[]): Promise<PlanImage[]> {
   if (!ids.length) return [];
   const db = contentAdmin();
   const { data, error } = await db.from("content_plan_images")
-    .select("id,topic_id,path,file_name,created_at").in("topic_id", ids).order("created_at");
+    .select("id,topic_id,path,file_name,created_at,reading,reading_source").in("topic_id", ids).order("created_at");
   if (error) throw new Error(error.message);
   if (!data?.length) return [];
   const { data: signed, error: signError } = await db.storage.from(PLAN_IMAGE_BUCKET)
@@ -48,7 +50,8 @@ export async function listPlanImages(topicIds: string[]): Promise<PlanImage[]> {
   const urls = new Map((signed || []).map((item) => [item.path, item.signedUrl]));
   return data.flatMap((row) => {
     const url = urls.get(row.path);
-    return url ? [{ id: row.id, topicId: row.topic_id, fileName: row.file_name, url, createdAt: row.created_at }] : [];
+    return url ? [{ id: row.id, topicId: row.topic_id, fileName: row.file_name, url, createdAt: row.created_at,
+      reading: row.reading, readingSource: row.reading_source }] : [];
   });
 }
 

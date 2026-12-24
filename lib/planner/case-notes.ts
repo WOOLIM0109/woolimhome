@@ -1,5 +1,5 @@
 import { contentAdmin } from "@/lib/content-ops/data";
-import { caseNoteProblem, validNoteRef } from "@/lib/content-ops/case-note";
+import { type CaseMaterial, caseNoteProblem, validNoteRef } from "@/lib/content-ops/case-note";
 
 export class CaseNoteError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -17,11 +17,20 @@ export async function loadCaseNotes(refs: string[]) {
   return notes;
 }
 
-/** 메모를 못 읽어도 글은 씁니다. 메모 없이 지금처럼 쓰게 됩니다. */
-export async function loadCaseNote(ref: string | null | undefined): Promise<string | null> {
-  if (!ref) return null;
+/**
+ * 글을 쓸 때 넣을 재료. 직원 메모와, 올린 이미지에서 읽은 내용입니다.
+ * 못 불러와도 글은 씁니다. 재료 없이 지금처럼 쓰게 됩니다.
+ */
+export async function loadCaseMaterial(ref: string | null | undefined): Promise<CaseMaterial | null> {
+  if (!validNoteRef(ref)) return null;
   try {
-    return (await loadCaseNotes([ref]))[ref] || null;
+    const [notes, images] = await Promise.all([
+      loadCaseNotes([ref]),
+      contentAdmin().from("content_plan_images").select("reading").eq("topic_id", ref).order("created_at"),
+    ]);
+    if (images.error) throw new Error(images.error.message);
+    const readings = (images.data || []).flatMap((row) => (row.reading ? [row.reading as string] : []));
+    return notes[ref] || readings.length ? { note: notes[ref] || "", readings } : null;
   } catch (error) {
     console.error("[사례 메모]", error instanceof Error ? error.message : error);
     return null;
