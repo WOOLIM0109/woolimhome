@@ -1,3 +1,4 @@
+import { COLUMN_CATEGORIES } from "./categories.ts";
 import { COLUMN_KINDS } from "./types.ts";
 
 /**
@@ -51,7 +52,8 @@ export const COLUMN_DRAFT_SCHEMA = {
     title: { type: "STRING" },
     slug: { type: "STRING" },
     excerpt: { type: "STRING" },
-    category: { type: "STRING" },
+    // 비워 두면 글마다 새 이름을 지어냅니다. 정해 둔 아홉 개 중에서만 고르게 합니다.
+    category: { type: "STRING", enum: [...COLUMN_CATEGORIES] },
     // 표의 제약에 없는 값을 저장하면 마지막 줄에서 통째로 거절당합니다(#129).
     // normalizeDraft 가 뒤에서 한 번 더 낮춰 주지만, 애초에 못 쓰게 막습니다.
     contentKind: { type: "STRING", enum: [...COLUMN_KINDS] },

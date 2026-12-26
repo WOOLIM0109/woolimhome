@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Save } from "lucide-react";
+import ColumnCategorySelect from "@/components/admin/ColumnCategorySelect";
 import VisualHtmlEditor from "@/components/admin/VisualHtmlEditor";
 import { useAuth } from "@/hooks/useAuth";
 import { useAccess } from "@/hooks/useAccess";
@@ -90,7 +91,7 @@ export default function EditColumnPage() {
         <Field label="URL 슬러그"><div className="flex items-center"><span className="mr-2 text-sm text-[var(--muted)]">/columns/</span><input required value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} className="input" /></div></Field>
         <Field label="요약"><textarea value={form.excerpt} onChange={(e) => setForm({ ...form, excerpt: e.target.value })} rows={3} className="input" /></Field>
         <div className="grid gap-5 md:grid-cols-2">
-          <Field label="카테고리"><input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="input" /></Field>
+          <Field label="카테고리"><ColumnCategorySelect value={form.category} onChange={(category) => setForm({ ...form, category })} /></Field>
           <Field label="콘텐츠 유형">
             <select value={form.content_kind} onChange={(e) => setForm({ ...form, content_kind: e.target.value as ColumnKind })} className="input">
               <option value="informational">정보형</option><option value="hybrid">하이브리드형</option><option value="authority">권위형</option>

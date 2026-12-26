@@ -19,6 +19,7 @@ import {
 } from "./knowledge-rotation";
 import { stripVerificationControlText } from "./verification";
 import { diagramIssues, diagramsEnabled, stripDiagrams } from "@/lib/content-ops/diagram";
+import { COLUMN_CATEGORIES, columnCategory } from "./categories";
 import { normalizeDraft } from "./normalize";
 import { assessNovelty, fingerprintFromGenerated } from "@/lib/content-ops/novelty";
 import { insertSentenceBreaks } from "@/lib/content-ops/sentence-breaks-html";
@@ -443,7 +444,7 @@ ${JSON.stringify(candidates)}
 
 JSON만 반환:
 {
- "title":"","slug":"","excerpt":"","category":"",
+ "title":"","slug":"","excerpt":"","category":"${COLUMN_CATEGORIES.join("|")} 중 하나",
  "contentKind":"informational|hybrid|authority",
  "audience":"","coreMessage":"","tags":[""],
  "bodyHtml":"<h2>...</h2>...",
@@ -880,7 +881,7 @@ ${JSON.stringify(generated.faqs)}
       excerpt: generated.excerpt,
       content,
       tags: generated.tags,
-      category: generated.category,
+      category: columnCategory(generated.category, topicPlan?.topicFamily),
       content_kind: generated.contentKind,
       audience: generated.audience,
       core_message: generated.coreMessage,
