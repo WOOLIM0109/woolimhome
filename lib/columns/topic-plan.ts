@@ -142,6 +142,11 @@ export type ColumnTopicPlan = {
   audience: string;
   workingTitle: string;
   rationale: string;
+  /** 새 글쓰기 기준에서만 옵니다. 빠져 와도 주제는 그대로 씁니다. */
+  searchKeyword?: string;
+  question?: string;
+  mustAnswer?: string[];
+  skip?: string[];
 };
 
 export const COLUMN_TOPIC_PLAN_SCHEMA = {
@@ -160,6 +165,30 @@ export const COLUMN_TOPIC_PLAN_SCHEMA = {
           rationale: { type: "STRING" },
         },
         required: ["topicFamily", "primaryTopic", "angle", "audience", "workingTitle", "rationale"],
+      },
+    },
+  },
+  required: ["candidates"],
+} as const;
+
+const PLAN_ITEM = COLUMN_TOPIC_PLAN_SCHEMA.properties.candidates.items;
+
+/** 새 글쓰기 기준: 찾는 사람의 질문까지 함께 정합니다. */
+export const COLUMN_INTENT_PLAN_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    candidates: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          ...PLAN_ITEM.properties,
+          searchKeyword: { type: "STRING" },
+          question: { type: "STRING" },
+          mustAnswer: { type: "ARRAY", items: { type: "STRING" } },
+          skip: { type: "ARRAY", items: { type: "STRING" } },
+        },
+        required: [...PLAN_ITEM.required, "searchKeyword", "question", "mustAnswer"],
       },
     },
   },
@@ -218,12 +247,15 @@ export function columnTopicPlanningRules({
   recent,
   feedTitles,
   topicHint,
+  intentRules = "",
 }: {
   families: string[];
   recent: ReturnType<typeof recentColumnSummary>;
   feedTitles: string[];
   /** 사람이 적어 준 주제. 있으면 이것이 다른 모든 규칙을 이깁니다. */
   topicHint?: string | null;
+  /** 새 글쓰기 기준에서 함께 정할 것(검색어·질문·꼭 답할 것). */
+  intentRules?: string;
 }) {
   /*
    * 사람이 주제를 적었으면 그것이 먼저입니다.
@@ -251,12 +283,13 @@ ${topicHint}
 
 [최근 칼럼 — 참고만 한다. 겹친다고 주제를 바꾸지 않는다]
 ${JSON.stringify(recent.slice(0, 10))}
+${intentRules}
 
 candidates 에 후보 1개만 담은 JSON 객체를 반환한다.`;
   }
 
   return `[주제 기획]
-울림컴퍼니 홈페이지 칼럼에 쓸 주제 후보 5개를 만든다.
+울림컴퍼니 홈페이지 칼럼에 쓸 주제 후보 ${intentRules ? 3 : 5}개를 만든다.
 
 먼저 아래를 지킨다.
 - [최근 칼럼]과 같은 제도·사업·관점을 다시 쓰지 않는다.
@@ -272,6 +305,7 @@ ${JSON.stringify(recent)}
 
 [오늘 공식 자료에 올라온 것 — 참고만 한다. 여기서 주제를 그대로 베끼지 않는다]
 ${JSON.stringify(feedTitles.slice(0, 20))}
+${intentRules}
 
 JSON 객체 하나만 반환한다.`;
 }

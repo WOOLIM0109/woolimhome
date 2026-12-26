@@ -49,9 +49,9 @@ export function factExcerpt(body: string, terms: string[], limit = FACT_EXCERPT_
  * 정책 소식지에서 이 글에 맞는 사실을 꺼내 넘깁니다.
  *
  * 확인 정도를 꼭 같이 넘깁니다. 보도만 나온 예산을 확정처럼 쓰면 읽은 사람이
- * 엉뚱한 사업을 준비합니다. 컨설팅 블로그에만 씁니다.
+ * 엉뚱한 사업을 준비합니다. 컨설팅 블로그와 홈페이지 칼럼에 씁니다.
  */
-export async function policyKnowledgePrompt(plan: WritingPlan) {
+export async function policyKnowledgePrompt(plan: Pick<WritingPlan, "keyword">) {
   const { data, error } = await createAdminClient()
     .from("content_knowledge_documents")
     .select("kind,as_of,body")
