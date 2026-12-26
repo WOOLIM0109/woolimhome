@@ -36,6 +36,7 @@ import {
   reviseWorkItemDraft,
 } from "@/lib/content-ops/revise-draft";
 import { sanitizeGeneratedHtml } from "@/lib/security/html";
+import { applyManualFaq } from "@/lib/content-ops/manual-faq";
 import {
   coverTitleRecord,
   coverTitleSignature,
@@ -517,9 +518,15 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     if (!generated) {
       return NextResponse.json({ error: "고칠 원고가 아직 없습니다." }, { status: 409 });
     }
+    const nextFaq = body.faq === undefined ? undefined : applyManualFaq(generated.faq, body.faq);
+    if (nextFaq === null) {
+      return NextResponse.json({ error: "FAQ의 질문과 답을 모두 입력해 주세요." }, { status: 400 });
+    }
     const cleanBody = sanitizeGeneratedHtml(nextBodyHtml);
     const plainLength = cleanBody.replace(/<[^>]+>/g, " ").replace(/\s+/g, "").length;
-    const nextGenerated = { ...generated, title: nextTitle, bodyHtml: cleanBody };
+    const nextGenerated = {
+      ...generated, title: nextTitle, bodyHtml: cleanBody, ...(nextFaq ? { faq: nextFaq } : {}),
+    };
     const appliedAt = new Date().toISOString();
     const validation = metadata.validation && typeof metadata.validation === "object"
       ? metadata.validation as Record<string, unknown>
