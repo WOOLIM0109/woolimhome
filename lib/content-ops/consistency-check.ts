@@ -1,4 +1,5 @@
 // 테스트가 이 파일을 그대로 실행합니다. @/ 별칭 대신 상대 경로를 씁니다.
+import { confirmedFacts, unsupportedScreening } from "./screening-claims.ts";
 import type { SearchIntent } from "./search-intent.ts";
 
 /**
@@ -97,6 +98,14 @@ function contactStart(bodyHtml: string) {
 
 const NUMBER_WITH_UNIT = /\d[\d,.]*\s*(?:%|퍼센트|조|억|만|원|명|배|개월|년|건|개사)/g;
 
+/** 본문, 요약, FAQ 답을 문장으로 나눕니다. 도식과 상담 안내는 뺍니다. */
+export function sentencesOf(draft: Draft) {
+  const body = draft.bodyHtml.slice(0, contactStart(draft.bodyHtml)).replace(/<svg[\s>][\s\S]*?<\/svg>/gi, " ");
+  return [body, draft.summary, ...draft.faq.map((item) => item.answer)].join("\n")
+    .replace(/<\/(?:p|li|h[1-6]|td|th|blockquote)>|<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")
+    .split(/\n|(?<=[.!?])\s+/).map((item) => item.replace(/\s+/g, " ").trim()).filter(Boolean);
+}
+
 /**
  * 자료에 없는 숫자와 그 문장을 골라냅니다.
  *
@@ -105,13 +114,8 @@ const NUMBER_WITH_UNIT = /\d[\d,.]*\s*(?:%|퍼센트|조|억|만|원|명|배|개
  */
 export function unsupportedNumbers(draft: Draft, facts: string) {
   const flat = (value: string) => value.replace(/[\s,]/g, "");
-  // 「확인 못 함」·「글과 다름」 칸에 적힌 숫자는 근거가 아닙니다.
-  const confirmed = facts.replace(/\[(?:공식자료 미확인|외부 조사 불가|글과 다른 내용)[^\]]*\][\s\S]*?(?=\n[#*\s]*\[|$)/g, " ");
-  const known = new Set((confirmed.match(NUMBER_WITH_UNIT) || []).map(flat));
-  const body = draft.bodyHtml.slice(0, contactStart(draft.bodyHtml)).replace(/<svg[\s>][\s\S]*?<\/svg>/gi, " ");
-  const sentences = [body, draft.summary, ...draft.faq.map((item) => item.answer)].join("\n")
-    .replace(/<\/(?:p|li|h[1-6]|td|th|blockquote)>|<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")
-    .split(/\n|(?<=[.!?])\s+/).map((item) => item.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const known = new Set((confirmedFacts(facts).match(NUMBER_WITH_UNIT) || []).map(flat));
+  const sentences = sentencesOf(draft);
   const found = new Map<string, string>();
   for (const sentence of sentences) {
     for (const match of sentence.match(NUMBER_WITH_UNIT) || []) {
@@ -143,10 +147,13 @@ export function consistencyPrompt(input: {
   intent?: SearchIntent | null;
   /** 조사 결과, 소식지 자료, 노하우, 사례 메모. */
   facts: string;
+  /** 그중 공식 자료만(노하우·사례 제외). 주면 여기 없는 심사 방식과 가점을 함께 봅니다. */
+  official?: string;
   today: string;
 }) {
   const { draft, intent } = input;
   const suspects = unsupportedNumbers(draft, input.facts);
+  const screening = input.official === undefined ? [] : unsupportedScreening(sentencesOf(draft), input.official);
   return `당신은 울림컴퍼니 블로그의 마지막 검수자입니다. 오늘: ${input.today}
 아래 글을 발행하기 전에 틀린 곳만 찾습니다. 문체나 취향은 보지 않습니다.
 ${input.keyword ? `\n이 글이 다루는 검색어: 「${input.keyword}」` : ""}
@@ -180,6 +187,10 @@ ${input.facts}
 
 ${suspects.length ? `[자료에서 찾지 못한 숫자 — 하나씩 확인해 근거가 없으면 unsupported 로 적고, fix 는 숫자를 뺀 문장으로 쓴다]
 ${suspects.map((item) => `- ${item.value}: ${item.sentence}`).join("\n")}
+
+` : ""}${screening.length ? `[공식 자료에서 찾지 못한 심사 방식·가점 — 이 말이 든 문장을 모두 unsupported 로 적고, fix 는 그 말을 뺀 문장으로 쓴다]
+- 노하우 자료에만 있는 것은 근거가 아니다. 이 말을 답하지 않았다고 missing 으로 적지 않는다.
+${screening.map((item) => `- ${item.label}: ${item.sentence}`).join("\n")}
 
 ` : ""}[글]
 제목: ${draft.title}
