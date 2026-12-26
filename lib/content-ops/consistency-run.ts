@@ -1,7 +1,7 @@
 import { AI_OUTPUT_LIMITS } from "@/lib/ai-budget";
 import { generateGeminiText } from "@/lib/gemini/client";
 import {
-  applyConsistencyFixes, CONSISTENCY_SCHEMA, consistencyPrompt, consistencyTimeout, readConsistencyText, skippedConsistency,
+  applyConsistencyFixes, CONSISTENCY_SCHEMA, consistencyPrompt, consistencyTimeout, readConsistencyText, skippedConsistency, unsupportedNumbers,
   type ConsistencyRecord,
 } from "./consistency-check";
 
@@ -18,6 +18,8 @@ export async function runConsistencyCheck<T extends Input["draft"]>(input: Omit<
   deadlineAt: number;
   /** 고친 글을 받아들일지. 전에 없던 문제가 생기면 그 문장은 사람에게 넘깁니다. */
   accept: (draft: T) => boolean;
+  /** 확인 뒤에도 자료에 없는 숫자가 남으면 사람에게 보여 줍니다. */
+  flagNumbers?: boolean;
 }): Promise<{ draft: T; record: ConsistencyRecord }> {
   const { draft: original, facts, accept } = input;
   const timeoutMs = consistencyTimeout(input.deadlineAt);
@@ -48,6 +50,13 @@ export async function runConsistencyCheck<T extends Input["draft"]>(input: Omit<
       return { draft: original, record: skippedConsistency("확인 결과를 읽지 못했습니다.") };
     }
     const { draft, fixed, open } = applyConsistencyFixes(original, findings, facts, accept);
+    if (input.flagNumbers) {
+      const listed = open.map((item) => item.quote.replace(/<[^>]+>/g, "")).join("\n");
+      for (const item of unsupportedNumbers(draft, facts)) {
+        if (listed.includes(item.sentence) || open.some((other) => other.quote === item.sentence)) continue;
+        open.push({ kind: "unsupported", quote: item.sentence, fix: "", why: `「${item.value}」의 근거를 자료에서 찾지 못했습니다.` });
+      }
+    }
     return { draft, record: { status: "checked", checkedAt: new Date().toISOString(), fixed, open } };
   } catch {
     return { draft: original, record: skippedConsistency("AI가 답하지 않아 확인하지 못했습니다.") };
