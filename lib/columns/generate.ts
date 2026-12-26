@@ -32,8 +32,8 @@ import { runConsistencyCheck } from "@/lib/content-ops/consistency-run";
 import type { ConsistencyRecord } from "@/lib/content-ops/consistency-check";
 import { loadColumnKeywords } from "./column-keywords";
 import {
-  COLUMN_THIN_BODY_CHARS, columnDeepeningGuide, columnIntentPlanningRules, columnWritingFrom, columnWritingIssues, columnWritingPrompt, keepsQuotes,
-  plansWithKnownKeyword, type ColumnKeyword,
+  COLUMN_THIN_BODY_CHARS, columnDeepeningGuide, columnExcerpt, columnIntentPlanningRules, columnWritingFrom, columnWritingIssues, columnWritingPrompt, keepsQuotes,
+  plansWithKnownKeyword, withoutQuotes, type ColumnKeyword,
 } from "./column-writing";
 import type { ColumnFaq, ColumnKind, ColumnSource, ColumnStatus } from "./types";
 import {
@@ -351,7 +351,12 @@ export async function generateColumn(input: {
       + (writing?.intent ? ` / 답할 질문: ${writing.intent.question} / 꼭 답할 것: ${writing.intent.mustAnswer.join(", ")}` : "")
     : null;
 
+  // 소식지 자료. 이 검색어를 직접 다룬 것만 옵니다. 못 읽어도 글은 씁니다.
+  // 조사보다 먼저 읽어, 인터넷에 남은 지난해 조건이 올해 조건을 밀어내지 못하게 합니다.
+  const policy = writing ? await policyKnowledgePrompt(writing).catch(() => "") : "";
+
   const research = await researchOfficialFacts({
+    trustedFacts: policy,
     topic: input.topicHint || plannedTopic || "울림컴퍼니 기업 컨설팅 칼럼",
     sourceContext: JSON.stringify({
       topicHint: input.topicHint || null,
@@ -399,9 +404,6 @@ export async function generateColumn(input: {
    */
   // 지난 칼럼을 중복 판정에 쓸 모양으로 미리 바꿔 둡니다.
   const recentFingerprints = comparableColumns(recentPosts || [], 30);
-
-  // 소식지 자료. 이 검색어를 직접 다룬 것만 옵니다. 못 읽어도 글은 씁니다.
-  const policy = writing ? await policyKnowledgePrompt(writing).catch(() => "") : "";
 
   const drawDiagrams = diagramsEnabled();
   /*
@@ -471,9 +473,9 @@ ${writing ? "" : "- 목표는 한글 가시문자 3,500자 이상이다. 불필�
   원천자료는 울림만의 판단 기준·해석·실무 사례를 만드는 차별화 근거로 사용한다.
 - hybrid와 authority는 '대표 목소리 보존 + 전문성 증폭' 방식으로 작성한다.
   대표가 실제로 말한 주장·판단 순서·사례·특징적인 어휘가 글의 중심이어야 하며, 이를 흔한 컨설팅 문구나 과장된 전문가 문체로 치환하지 않는다.
-- 글의 핵심 주장 중 60% 이상은 usedKnowledgeIds의 원천자료에서 의미를 직접 추적할 수 있어야 한다.
-  공식 자료와 연구는 대표의 말을 대신하지 않고 사실 확인·배경 설명·검색 수요를 보강하는 중립적인 근거로만 사용한다.
-- 원천자료에 있는 대표의 특징적인 문장이나 표현을 1~3개 골라 blockquote로 인용한다. 문법상 필요한 최소한의 정리만 하고 의미와 어휘를 바꾸지 않는다.
+${writing ? "" : `- 글의 핵심 주장 중 60% 이상은 usedKnowledgeIds의 원천자료에서 의미를 직접 추적할 수 있어야 한다.
+`}  공식 자료와 연구는 대표의 말을 대신하지 않고 사실 확인·배경 설명·검색 수요를 보강하는 중립적인 근거로만 사용한다.
+- ${writing ? "질문에 꼭 맞는 대표의 말이 있을 때만 1~2개를" : "원천자료에 있는 대표의 특징적인 문장이나 표현을 1~3개 골라"} blockquote로 인용한다. 문법상 필요한 최소한의 정리만 하고 의미와 어휘를 바꾸지 않는다.
 - 대표가 말하지 않은 경험·성과·의견을 대표의 말처럼 쓰지 않는다. 공식 출처의 내용과 대표의 관점을 한 문장 안에서 섞어 새로운 주장을 만들지 않는다.
 - 전문성은 어려운 용어가 아니라 '무엇을 먼저 보는지 → 무엇을 버리는지 → 왜 그렇게 판단하는지 → 실제로 어떻게 적용하는지'가 드러나게 한다.
 - 가능하면 각 핵심 구간에 대표의 판단 → 그 이유 → 실제 사례 → 공식 근거 → 독자가 적용할 기준이 이어지게 한다.
@@ -642,6 +644,7 @@ JSON만 반환:
      * 구분할 수 없습니다. 잘린 채 저장하면 홈페이지에 반쪽짜리 그림이 나가고
      * 아무도 알아채지 못합니다.
      */
+    let deepened = false;
     let diagramFindings: string[] = [];
     const cleanBody = (draft: Generated) => {
       /*
@@ -655,6 +658,10 @@ JSON만 반환:
       Object.assign(draft, normalizeDraft(draft));
       const raw = draft.bodyHtml;
       draft.bodyHtml = sanitizeGeneratedHtml(raw);
+      if (writing) {
+        if (draft.contentKind === "informational") draft.bodyHtml = withoutQuotes(draft.bodyHtml);
+        draft.excerpt = columnExcerpt(draft.excerpt, draft.bodyHtml);
+      }
       diagramFindings = drawDiagrams ? diagramIssues(raw, draft.bodyHtml) : [];
       draft.faqs = draft.faqs.map((faq) => ({
         question: sanitizeInlineHtml(faq.question || ""),
@@ -700,7 +707,10 @@ ${columnDeepeningGuide(writing)}
 [초안]
 ${JSON.stringify(first)}`);
         cleanBody(deeper);
-        if (proseCharCount(deeper.bodyHtml) > initialCharCount) generated = deeper;
+        if (proseCharCount(deeper.bodyHtml) > initialCharCount) {
+          generated = deeper;
+          deepened = true;
+        }
         else cleanBody(first);
       } catch {
         generated = first;
@@ -755,7 +765,7 @@ ${JSON.stringify(first)}`);
       const headings = (draft.bodyHtml.match(/<h2[\s>]/gi) || []).length;
       const quotes = (draft.bodyHtml.match(/<blockquote[\s>]/gi) || []).length;
       const relaxed = writing
-        ? columnWritingIssues({ chars, proseHtml: proseOf(draft.bodyHtml), faqs: draft.faqs, keyword: writing.keyword })
+        ? columnWritingIssues({ chars, proseHtml: proseOf(draft.bodyHtml), bodyHtml: draft.bodyHtml, faqs: draft.faqs, keyword: writing.keyword })
         : null;
       if (relaxed) {
         found.push(...relaxed.structureIssues);
@@ -948,6 +958,7 @@ ${JSON.stringify(generated.faqs)}
           topic: base.title,
           sourceContext: [base.title, base.excerpt, visibleText(base.bodyHtml), ...base.faqs.map((faq) => `Q. ${faq.question} A. ${faq.answer}`)].join("\n"),
           reviewDraft: true,
+          trustedFacts: policy,
           timeoutMs: reviewMs,
         }).then((result) => result.dossier || null).catch((error) => {
           console.error("[칼럼 사실 재확인] 건너뜀", error instanceof Error ? error.message : error);
@@ -975,6 +986,7 @@ ${JSON.stringify(generated.faqs)}
         ].filter(Boolean).join("\n\n"),
         deadlineAt,
         flagNumbers: true,
+        policy,
         accept: (draft) => keepsQuotes(base.bodyHtml, draft.bodyHtml)
           && inspect(applied(draft)).issues.every((issue) => known.has(issue)),
       });
@@ -1073,7 +1085,7 @@ ${JSON.stringify(generated.faqs)}
         ...(writing ? { writing } : {}),
         ...(consistencyCheck ? { consistencyCheck } : {}),
         // 재확인을 했는지, 무엇이 달랐는지 나중에 볼 수 있게 남깁니다.
-        ...(writing ? { factReview: factReview?.slice(0, 6000) ?? null } : {}),
+        ...(writing ? { firstCharCount: initialCharCount, deepened, factReview: factReview?.slice(0, 6000) ?? null } : {}),
         feedTally,
         /*
          * 도식을 그리라고 시켰는지 남깁니다.
