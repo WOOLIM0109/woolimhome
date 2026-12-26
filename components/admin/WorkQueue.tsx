@@ -509,7 +509,9 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
   // 문체 규칙에 걸려 승인이 막힌 작업. 사람이 판단해 넘길 수 있게 버튼을 띄웁니다.
   const [editorialBlocked, setEditorialBlocked] = useState<{ id: string; issues: string[] } | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [manualDrafts, setManualDrafts] = useState<Record<string, { title: string; bodyHtml: string }>>({});
+  const [manualDrafts, setManualDrafts] = useState<Record<string, {
+    title: string; bodyHtml: string; faq: { question: string; answer: string }[];
+  }>>({});
   const [savingEditId, setSavingEditId] = useState("");
   const [coverDrafts, setCoverDrafts] = useState<Record<string, string>>({});
   const [savingCoverId, setSavingCoverId] = useState("");
@@ -842,7 +844,10 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
       const response = await fetch(`/api/admin/content/${item.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "manual_edit", title: draft.title, bodyHtml: draft.bodyHtml }),
+        body: JSON.stringify({
+          action: "manual_edit", title: draft.title, bodyHtml: draft.bodyHtml,
+          ...(draft.faq.length ? { faq: draft.faq } : {}),
+        }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -1770,6 +1775,33 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
                       [item.id]: { ...current[item.id], bodyHtml: event.target.value },
                     }))}
                   />
+                  {manualDrafts[item.id].faq.map((faq, index) => {
+                    const change = (part: { question?: string; answer?: string }) => setManualDrafts((current) => ({
+                      ...current,
+                      [item.id]: {
+                        ...current[item.id],
+                        faq: current[item.id].faq.map((entry, at) => (at === index ? { ...entry, ...part } : entry)),
+                      },
+                    }));
+                    return (
+                      <div key={index} className="mt-3">
+                        <p className="text-xs font-bold text-emerald-950">FAQ {index + 1}</p>
+                        <input
+                          className="input mt-1"
+                          aria-label={`FAQ ${index + 1} 질문`}
+                          value={faq.question}
+                          onChange={(event) => change({ question: event.target.value })}
+                        />
+                        <textarea
+                          className="input mt-1 text-sm"
+                          rows={3}
+                          aria-label={`FAQ ${index + 1} 답`}
+                          value={faq.answer}
+                          onChange={(event) => change({ answer: event.target.value })}
+                        />
+                      </div>
+                    );
+                  })}
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
                       onClick={() => void saveManualEdit(item)}
@@ -1797,6 +1829,7 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
                     [item.id]: {
                       title: item.title || "",
                       bodyHtml: String(item.metadata?.generated?.bodyHtml || ""),
+                      faq: (item.metadata?.generated?.faq || []).map(({ question, answer }) => ({ question, answer })),
                     },
                   }))}
                   className="mb-4 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm font-bold text-emerald-950"

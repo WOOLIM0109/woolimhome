@@ -143,6 +143,12 @@ async function harness({ status = "review_required", reviewMode = true, channel,
       notes[0].props.onChange({ target: { value } });
       render();
     },
+    typeInto(label, value) {
+      const [field] = all(tree, (node) => node.props?.["aria-label"] === label);
+      assert.ok(field, `Expected field: ${label}`);
+      field.props.onChange({ target: { value } });
+      render();
+    },
     async click(label) {
       const target = button(label);
       assert.equal(Boolean(target.props.disabled), false, `${label} is disabled`);
@@ -261,4 +267,17 @@ test("channel workspace reports completion when the finished draft moves to the 
   assert.equal(all(h.tree, (node) => node.type === "article").length, 0);
   assert.ok(words(h.tree).includes("본문 작성이 완료되었습니다."));
   assert.equal(h.intervals.size, 0);
+});
+
+test("직접 수정에서 FAQ 답을 고치면 질문과 함께 저장한다", async () => {
+  const h = await harness({ itemOverrides: { metadata: { generated: {
+    bodyHtml: "<p>본문</p>", faq: [{ question: "첫째", answer: "옛 답" }, { question: "둘째", answer: "그대로" }],
+  } } } });
+  await h.click("직접 수정하기 (AI 호출 없음)");
+  h.typeInto("FAQ 1 답", "새 답");
+  await h.click("수정 내용 저장");
+  const { body } = h.requests.find((request) => request.method === "PATCH");
+  assert.equal(body.action, "manual_edit");
+  assert.equal(body.bodyHtml, "<p>본문</p>");
+  assert.deepEqual(body.faq, [{ question: "첫째", answer: "새 답" }, { question: "둘째", answer: "그대로" }]);
 });
