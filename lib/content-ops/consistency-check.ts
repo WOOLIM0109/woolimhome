@@ -95,6 +95,31 @@ function contactStart(bodyHtml: string) {
   return starts.length ? Math.min(...starts) : bodyHtml.length;
 }
 
+const NUMBER_WITH_UNIT = /\d[\d,.]*\s*(?:%|퍼센트|조|억|만|원|명|배|개월|년|건|개사)/g;
+
+/**
+ * 자료에 없는 숫자와 그 문장을 골라냅니다.
+ *
+ * 2026-12-27 시험 칼럼에 근거 없는 「80%」 「6개월 이상」이 들어갔는데 AI 확인은 문제없다고
+ * 했습니다. 어디를 볼지 짚어 주면 놓치지 않습니다. 단위가 붙은 숫자만 보고 연도는 뺍니다.
+ */
+export function unsupportedNumbers(draft: Draft, facts: string) {
+  const flat = (value: string) => value.replace(/[\s,]/g, "");
+  const known = new Set((facts.match(NUMBER_WITH_UNIT) || []).map(flat));
+  const body = draft.bodyHtml.slice(0, contactStart(draft.bodyHtml)).replace(/<svg[\s>][\s\S]*?<\/svg>/gi, " ");
+  const sentences = [body, draft.summary, ...draft.faq.map((item) => item.answer)].join("\n")
+    .replace(/<\/(?:p|li|h[1-6]|td|th|blockquote)>|<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")
+    .split(/\n|(?<=[.!?])\s+/).map((item) => item.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const found = new Map<string, string>();
+  for (const sentence of sentences) {
+    for (const match of sentence.match(NUMBER_WITH_UNIT) || []) {
+      const value = flat(match);
+      if (!known.has(value) && !/^(?:19|20)\d\d년$/.test(value) && !found.has(value)) found.set(value, sentence);
+    }
+  }
+  return [...found].map(([value, sentence]) => ({ value, sentence }));
+}
+
 export function consistencyPrompt(input: {
   draft: Draft;
   keyword?: string | null;
@@ -104,6 +129,7 @@ export function consistencyPrompt(input: {
   today: string;
 }) {
   const { draft, intent } = input;
+  const suspects = unsupportedNumbers(draft, input.facts);
   return `당신은 울림컴퍼니 블로그의 마지막 검수자입니다. 오늘: ${input.today}
 아래 글을 발행하기 전에 틀린 곳만 찾습니다. 문체나 취향은 보지 않습니다.
 ${input.keyword ? `\n이 글이 다루는 검색어: 「${input.keyword}」` : ""}
@@ -111,6 +137,7 @@ ${input.keyword ? `\n이 글이 다루는 검색어: 「${input.keyword}」` : "
 [찾을 것]
 - contradiction: 본문·요약·FAQ 안에서 서로 어긋나는 말. FAQ 답을 하나씩 본문의 자격·금액·시기와 맞춰 본다.
   어떤 사업이 없다고 해 놓고 그 사업에 신청하라고 하는 것도 여기에 든다.
+  <blockquote> 인용문의 뜻과 반대로 이어 가는 앞뒤 문장도 여기에 든다. 인용문은 고치지 말고 앞뒤 문장을 고친다.
 - other_program: 이 글이 다루는 사업이 아닌 이웃 사업의 자격·금액·시기를 이 사업의 것처럼 쓴 곳.
   이름이 비슷한 사업(예비창업·초기창업·재도전 등)의 조건은 특히 하나씩 가린다.
 - missing: [꼭 답할 것] 가운데 글이 답하지 않은 것. 공고로 확인하라고만 한 것도 자료에 쓸 말이 있으면 여기에 든다.
@@ -134,7 +161,10 @@ ${intent?.mustAnswer.length ? intent.mustAnswer.map((item) => `- ${item}`).join(
 [확인된 자료]
 ${input.facts}
 
-[글]
+${suspects.length ? `[자료에서 찾지 못한 숫자 — 하나씩 확인해 근거가 없으면 unsupported 로 적고, fix 는 숫자를 뺀 문장으로 쓴다]
+${suspects.map((item) => `- ${item.value}: ${item.sentence}`).join("\n")}
+
+` : ""}[글]
 제목: ${draft.title}
 요약: ${draft.summary}
 본문: ${draft.bodyHtml.slice(0, contactStart(draft.bodyHtml))}

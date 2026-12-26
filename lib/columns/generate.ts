@@ -24,13 +24,15 @@ import { COLUMN_CATEGORIES, columnCategory } from "./categories";
 import { normalizeDraft } from "./normalize";
 import { assessNovelty, fingerprintFromGenerated } from "@/lib/content-ops/novelty";
 import { insertSentenceBreaks } from "@/lib/content-ops/sentence-breaks-html";
+import { relevantKnowledgeIds } from "@/lib/content-ops/knowledge-routing";
 import { loadWritingMode } from "@/lib/content-ops/writing-mode";
 import { policyKnowledgePrompt } from "@/lib/content-ops/policy-knowledge";
 import { runConsistencyCheck } from "@/lib/content-ops/consistency-run";
 import type { ConsistencyRecord } from "@/lib/content-ops/consistency-check";
 import { loadColumnKeywords } from "./column-keywords";
 import {
-  columnIntentPlanningRules, columnWritingFrom, columnWritingIssues, columnWritingPrompt, keepsQuotes,
+  COLUMN_THIN_BODY_CHARS, columnIntentPlanningRules, columnWritingFrom, columnWritingIssues, columnWritingPrompt, keepsQuotes,
+  plansWithKnownKeyword, type ColumnKeyword,
 } from "./column-writing";
 import type { ColumnFaq, ColumnKind, ColumnSource, ColumnStatus } from "./types";
 import {
@@ -57,6 +59,8 @@ const STYLE_REPAIR_ATTEMPTS = 2;
 const TOPIC_PLAN_TIMEOUT_MS = 60_000;
 /** 마감을 받지 않았을 때 한 편에 쓰는 시간. 함수 상한(300초)보다 짧게 잡아 저장할 시간을 남깁니다. */
 const COLUMN_RUN_MS = 270_000;
+/** 얕은 글을 다시 쓰는 데 드는 시간(120초)과 앞뒤 확인·저장에 쓸 시간. */
+const DEEPEN_MIN_MS = 165_000;
 const OFFICIAL_FEEDS = [
   { url: "https://mss.go.kr/rss/smba/board/310.do", publisher: "중소벤처기업부", label: "사업공고" },
   { url: "https://mss.go.kr/rss/smba/board/86.do", publisher: "중소벤처기업부", label: "보도자료" },
@@ -222,15 +226,17 @@ async function planColumnTopic({
   recentPosts,
   feedTitles,
   topicHint,
-  intentRules,
+  keywords,
 }: {
   recentPosts: Parameters<typeof recentColumnSummary>[0];
   feedTitles: string[];
   topicHint?: string | null;
-  /** 새 글쓰기 기준이면 찾는 사람의 질문까지 함께 정합니다. */
-  intentRules?: string;
+  /** 새 글쓰기 기준이면 옵니다. 이 표에서 검색어를 먼저 고르고 질문과 주제를 정합니다. */
+  keywords?: ColumnKeyword[];
 }): Promise<ColumnTopicPlan | null> {
-  const families = underusedFamilies(recentPosts, 6);
+  const intentRules = keywords ? columnIntentPlanningRules(keywords) : undefined;
+  // 표에 맞는 말이 없는 주제군은 건너뛰므로, 고를 주제군을 넉넉히 줍니다.
+  const families = underusedFamilies(recentPosts, keywords ? 10 : 6);
   const recent = recentColumnSummary(recentPosts, 30);
   const prompt = columnTopicPlanningRules({ families, recent, feedTitles, topicHint, intentRules });
   try {
@@ -248,8 +254,9 @@ async function planColumnTopic({
     // 주제를 지정받았으면 겹침을 이유로 후보를 건너뛰지 않습니다.
     // 대표가 알고 정한 주제를 기계가 밀어내면 안 됩니다.
     if (topicHint) return plans[0] || null;
-    return pickFreshPlan(plans, recent.map((item) => item.title));
-  } catch {
+    return pickFreshPlan(keywords ? plansWithKnownKeyword(plans, keywords) : plans, recent.map((item) => item.title));
+  } catch (error) {
+    console.error("[칼럼 주제] 정하지 못함", error instanceof Error ? error.message : error);
     /*
      * 주제를 못 정했다고 글을 통째로 포기하지 않습니다.
      * 예전과 똑같이 피드에서 고르게 두면, 나빠지지는 않습니다.
@@ -294,7 +301,7 @@ export async function generateColumn(input: {
     // 블로그와 같은 스위치를 봅니다. 「예전 기준으로 되돌리기」를 누르면 칼럼도 함께 돌아갑니다.
     loadWritingMode(),
   ]);
-  const writingKnowledge = selectRotatingKnowledge(knowledge || [], KNOWLEDGE_PER_COLUMN).map((item) => ({
+  const readableKnowledge = (items: NonNullable<typeof knowledge>) => items.map((item) => ({
     ...item,
     topic: withoutAnsweredKeyword(item.topic),
     raw_text: stripVerificationControlText(item.raw_text).slice(0, AI_INPUT_LIMITS.knowledgeRawText),
@@ -318,11 +325,22 @@ export async function generateColumn(input: {
     feedTitles: baseCandidates.map((source) => source.title),
     topicHint: input.topicHint || null,
     // 검색어 표를 못 읽어도 글은 씁니다. 그때는 AI 가 검색어를 직접 고릅니다.
-    intentRules: mode === "new"
-      ? columnIntentPlanningRules(await loadColumnKeywords().catch(() => []))
+    keywords: mode === "new"
+      ? await loadColumnKeywords(recentPosts || []).catch(() => [])
       : undefined,
   });
   const writing = mode === "new" ? columnWritingFrom(topicPlan) : null;
+  /*
+   * 새 기준은 이 글의 질문에 맞는 원천자료만 넘깁니다.
+   * 돌려쓰기로 고른 열두 개를 다 넘겼더니, 상관없는 대표 말씀을 인용하고 반대로 풀이했습니다.
+   */
+  const relevantIds = writing && topicPlan ? relevantKnowledgeIds({
+    ...topicPlan,
+    keyEntities: [writing.keyword || "", ...(writing.intent?.mustAnswer || [])].filter(Boolean),
+  }, knowledge || [], 5) : null;
+  const writingKnowledge = readableKnowledge(relevantIds
+    ? (knowledge || []).filter((item) => relevantIds.includes(item.id))
+    : selectRotatingKnowledge(knowledge || [], KNOWLEDGE_PER_COLUMN));
   const plannedTopic = topicPlan
     ? `${topicPlan.primaryTopic} — ${topicPlan.angle} (독자: ${topicPlan.audience})`
       + (writing?.intent ? ` / 답할 질문: ${writing.intent.question} / 꼭 답할 것: ${writing.intent.mustAnswer.join(", ")}` : "")
@@ -442,7 +460,7 @@ ${writing ? "" : "- 목표는 한글 가시문자 3,500자 이상이다. 불필�
   긴 설명이 필요하면 표 대신 문단으로 쓴다.${diagramRules}
 - FAQ와 참고자료 섹션은 bodyHtml에 넣지 않는다(시스템이 붙인다).
 - 노하우 자료에 없는 경험·성과·사례는 절대 창작하지 않는다.
-- hybrid와 authority도 노하우 원문을 요약하는 글이 아니다. 최소 2개의 공식 외부 출처로 사실과 검색 수요를 보강하고,
+- hybrid와 authority도 노하우 원문을 요약하는 글이 아니다. ${writing ? "질문에 맞는 공식 출처로 사실을 보강하고," : "최소 2개의 공식 외부 출처로 사실과 검색 수요를 보강하고,"}
   원천자료는 울림만의 판단 기준·해석·실무 사례를 만드는 차별화 근거로 사용한다.
 - hybrid와 authority는 '대표 목소리 보존 + 전문성 증폭' 방식으로 작성한다.
   대표가 실제로 말한 주장·판단 순서·사례·특징적인 어휘가 글의 중심이어야 하며, 이를 흔한 컨설팅 문구나 과장된 전문가 문체로 치환하지 않는다.
@@ -657,6 +675,31 @@ ${JSON.stringify(generated)}
       initialCharCount = proseCharCount(generated.bodyHtml);
     }
 
+    /*
+     * 새 기준은 얕은 글만 한 번 더 채웁니다.
+     * 실패하거나 시간이 모자라면 처음 글을 그대로 씁니다. 다 쓴 글을 잃지 않는 것이 먼저입니다.
+     */
+    if (writing && initialCharCount < COLUMN_THIN_BODY_CHARS && deadlineAt - Date.now() > DEEPEN_MIN_MS) {
+      const first: Generated = generated;
+      try {
+        const deeper = await requestGemini(`${prompt}
+
+[다시 쓰기]
+아래 초안은 꼭 답할 것을 한두 문장으로 지나가 얕습니다.
+같은 질문과 순서로 처음부터 다시 쓰되, 꼭 답할 것마다 따라 할 방법과 구체적인 예시를 채우세요.
+같은 말을 되풀이하거나 자료에 없는 숫자·사실을 만들어 늘리지 마세요. 완성된 JSON 하나만 반환하세요.
+
+[초안]
+${JSON.stringify(first)}`);
+        cleanBody(deeper);
+        if (proseCharCount(deeper.bodyHtml) > initialCharCount) generated = deeper;
+        else cleanBody(first);
+      } catch {
+        generated = first;
+        cleanBody(first);
+      }
+    }
+
     const inspect = (draft: Generated) => {
       /*
        * 주소가 글자 하나까지 같아야만 인정하던 것을 고쳤습니다.
@@ -704,7 +747,7 @@ ${JSON.stringify(generated)}
       const headings = (draft.bodyHtml.match(/<h2[\s>]/gi) || []).length;
       const quotes = (draft.bodyHtml.match(/<blockquote[\s>]/gi) || []).length;
       const relaxed = writing
-        ? columnWritingIssues({ chars, proseHtml: proseOf(draft.bodyHtml), faqs: draft.faqs })
+        ? columnWritingIssues({ chars, proseHtml: proseOf(draft.bodyHtml), faqs: draft.faqs, keyword: writing.keyword })
         : null;
       if (relaxed) {
         found.push(...relaxed.structureIssues);
@@ -898,9 +941,11 @@ ${JSON.stringify(generated.faqs)}
         facts: [
           research.dossier,
           policy,
+          JSON.stringify(checked.usedSources.map((source) => ({ title: source.title, summary: source.summary }))),
           JSON.stringify(writingKnowledge.filter((item) => usedIds.has(item.id))),
         ].filter(Boolean).join("\n\n"),
         deadlineAt,
+        flagNumbers: true,
         accept: (draft) => keepsQuotes(base.bodyHtml, draft.bodyHtml)
           && inspect(applied(draft)).issues.every((issue) => known.has(issue)),
       });
