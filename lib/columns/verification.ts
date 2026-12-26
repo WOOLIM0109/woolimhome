@@ -1,4 +1,5 @@
 import type { ExpertKnowledge } from "./types";
+import { UNVERIFIED_MARK } from "../content-ops/screening-claims.ts";
 
 type VerificationTextField = "raw_text" | "perspective" | "case_evidence" | "differentiator";
 
@@ -186,6 +187,21 @@ export function stripVerificationControlText(value?: string | null) {
     .replace(new RegExp(ANY_CONTROL_MARKER.source, ANY_CONTROL_MARKER.flags), "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+/**
+ * 글을 쓰는 AI 에게 넘길 원천자료. 「공식 확인 필요」는 지우지 않고 짧은 표시로 바꿉니다.
+ *
+ * 예전에는 지우고 넘겨서, 확인 전인 「월 60시간 고용 가점」이 확정된 사실처럼 두 칼럼에
+ * 들어갔습니다(2026-12-27).
+ */
+export function knowledgeTextForWriting(value?: string | null) {
+  if (!value) return value || "";
+  return stripVerificationControlText(
+    value.replace(new RegExp(OFFICIAL_PENDING.source, OFFICIAL_PENDING.flags), (_match, detail?: string) => (
+      detail?.trim() ? `${UNVERIFIED_MARK}(${detail.trim()})` : UNVERIFIED_MARK
+    )),
+  );
 }
 
 function completeMarkers(value: string | null, completedAt: string) {

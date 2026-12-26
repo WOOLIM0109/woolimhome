@@ -1,9 +1,10 @@
 import { AI_OUTPUT_LIMITS } from "@/lib/ai-budget";
 import { generateGeminiText } from "@/lib/gemini/client";
 import {
-  applyConsistencyFixes, CONSISTENCY_SCHEMA, consistencyPrompt, consistencyTimeout, readConsistencyText, skippedConsistency, termsOutsidePolicy, unsupportedNumbers,
+  applyConsistencyFixes, CONSISTENCY_SCHEMA, consistencyPrompt, consistencyTimeout, readConsistencyText, skippedConsistency, sentencesOf, termsOutsidePolicy, unsupportedNumbers,
   type ConsistencyRecord,
 } from "./consistency-check";
+import { unsupportedScreening } from "./screening-claims";
 
 type Input = Parameters<typeof consistencyPrompt>[0];
 
@@ -34,6 +35,7 @@ export async function runConsistencyCheck<T extends Input["draft"]>(input: Omit<
           keyword: input.keyword,
           intent: input.intent,
           facts,
+          official: input.official,
           today: new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }),
         }),
       }],
@@ -57,6 +59,17 @@ export async function runConsistencyCheck<T extends Input["draft"]>(input: Omit<
       for (const item of unsupportedNumbers(draft, facts)) {
         if (listed.includes(item.sentence) || open.some((other) => other.quote === item.sentence)) continue;
         open.push({ kind: "unsupported", quote: item.sentence, fix: "", why: `「${item.value}」의 근거를 자료에서 찾지 못했습니다.` });
+      }
+    }
+    if (input.official !== undefined) {
+      // 제목은 자동으로 못 고칩니다. 제목에 남은 것은 문장 없이 알립니다.
+      for (const item of unsupportedScreening([...sentencesOf(draft), draft.title], input.official)) {
+        const inTitle = item.sentence === draft.title;
+        if (!inTitle && open.some((other) => other.quote.replace(/<[^>]+>/g, "") === item.sentence)) continue;
+        open.push({
+          kind: "unsupported", quote: inTitle ? "" : item.sentence, fix: "",
+          why: `${inTitle ? "제목에 있는 " : ""}「${item.label}」은 공고나 공식 자료에서 확인하지 못했습니다. 이 사업의 올해 공고에 없으면 지워 주세요.`,
+        });
       }
     }
     if (input.policy === "") {

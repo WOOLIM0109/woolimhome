@@ -19,7 +19,8 @@ import {
   KNOWLEDGE_POOL_LIMIT,
   selectRotatingKnowledge,
 } from "./knowledge-rotation";
-import { stripVerificationControlText } from "./verification";
+import { knowledgeTextForWriting } from "./verification";
+import { unsupportedPremisePrompt, withoutUnverifiedMark } from "@/lib/content-ops/screening-claims";
 import { diagramIssues, diagramsEnabled, stripDiagrams } from "@/lib/content-ops/diagram";
 import { COLUMN_CATEGORIES, columnCategory } from "./categories";
 import { normalizeDraft } from "./normalize";
@@ -309,10 +310,10 @@ export async function generateColumn(input: {
   const readableKnowledge = (items: NonNullable<typeof knowledge>) => items.map((item) => ({
     ...item,
     topic: withoutAnsweredKeyword(item.topic),
-    raw_text: stripVerificationControlText(item.raw_text).slice(0, AI_INPUT_LIMITS.knowledgeRawText),
-    perspective: stripVerificationControlText(item.perspective),
-    case_evidence: stripVerificationControlText(item.case_evidence),
-    differentiator: stripVerificationControlText(item.differentiator),
+    raw_text: knowledgeTextForWriting(item.raw_text).slice(0, AI_INPUT_LIMITS.knowledgeRawText),
+    perspective: knowledgeTextForWriting(item.perspective),
+    case_evidence: knowledgeTextForWriting(item.case_evidence),
+    differentiator: knowledgeTextForWriting(item.differentiator),
   }));
   const baseCandidates = [...supplied.filter((item): item is Candidate => Boolean(item)), ...feedSources].slice(0, 24);
   if (baseCandidates.length < 2) throw new Error("검증 가능한 공식 출처를 충분히 수집하지 못했습니다.");
@@ -481,6 +482,10 @@ ${writing ? "" : `- 글의 핵심 주장 중 60% 이상은 usedKnowledgeIds의 �
 - 가능하면 각 핵심 구간에 대표의 판단 → 그 이유 → 실제 사례 → 공식 근거 → 독자가 적용할 기준이 이어지게 한다.
 - 제목과 H2/H3는 실제 고객이 검색할 쉬운 말로 쓰고, 객관적 근거 → 울림의 해석 → 실행 방법이 이어지게 한다.
 ${writing ? columnWritingPrompt(writing) : ""}
+${writing?.intent ? unsupportedPremisePrompt(
+    [writing.intent.question, ...writing.intent.mustAnswer, writing.intent.gap, topicPlan?.workingTitle || ""],
+    `${policy}\n${research.dossier}`,
+  ) : ""}
 ${policy}
 
 [주제]
@@ -656,7 +661,10 @@ JSON만 반환:
        * 빠진 것은 빈 값으로 두고, 판정은 아래 검사에 맡깁니다.
        */
       Object.assign(draft, normalizeDraft(draft));
-      const raw = draft.bodyHtml;
+      draft.title = withoutUnverifiedMark(draft.title);
+      draft.excerpt = withoutUnverifiedMark(draft.excerpt || "");
+      draft.faqs = draft.faqs.map((item) => ({ question: withoutUnverifiedMark(item.question), answer: withoutUnverifiedMark(item.answer) }));
+      const raw = withoutUnverifiedMark(draft.bodyHtml);
       draft.bodyHtml = sanitizeGeneratedHtml(raw);
       if (writing) {
         if (draft.contentKind === "informational") draft.bodyHtml = withoutQuotes(draft.bodyHtml);
@@ -733,7 +741,9 @@ ${JSON.stringify(first)}`);
        * 페이지면 기관 이름을 빌려 그 주소로, 목록에 없어도 믿을 수 있는
        * 곳이면 주소에서 만들어 씁니다. 개인 블로그는 마지막에서 걸립니다.
        */
-      const sourceFromUrl = (url: string): Candidate | null => {
+      const sourceFromUrl = (value: string): Candidate | null => {
+        // AI 가 주소 뒤에 줄바꿈 수천 개와 엉뚱한 글자를 붙여 보낸 일이 있습니다(2026-12-27).
+        const url = value.trim().split(/\s/)[0];
         const exact = candidates.find((source) => sameSourceUrl(source.url, url));
         if (exact) return exact;
         const sameOrganisation = candidates.find((source) => sameHost(source.url, url));
@@ -984,6 +994,8 @@ ${JSON.stringify(generated.faqs)}
           factReview ? `[다 쓴 글을 다시 조사한 결과 — 아래 처음 조사와 다르면 이것을 따른다. 「글과 다른 내용」에 있는 것은 모두 고친다]\n${factReview}` : "",
           `[처음 조사]\n${research.dossier}`,
         ].filter(Boolean).join("\n\n"),
+        // 노하우 카드는 뺍니다. 확인 전인 내용이 들어 있을 수 있습니다.
+        official: [policy, factReview, research.dossier].filter(Boolean).join("\n\n"),
         deadlineAt,
         flagNumbers: true,
         policy,

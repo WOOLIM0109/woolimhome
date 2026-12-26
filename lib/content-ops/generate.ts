@@ -1,7 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sanitizeGeneratedHtml, sanitizeInlineHtml } from "@/lib/security/html";
 import { generateGeminiText } from "@/lib/gemini/client";
-import { stripVerificationControlText } from "@/lib/columns/verification";
+import { knowledgeTextForWriting } from "@/lib/columns/verification";
+import { unsupportedPremisePrompt, withoutUnverifiedMark } from "./screening-claims";
 import { researchOfficialFacts } from "@/lib/research/official";
 import { briefPlanningRules, briefWritingRules, splitBriefSourceUrls, type ContentBrief } from "./brief";
 import { assertStageFits, deadlineExceeded, GENERATION_BUDGET_MS } from "./deadline";
@@ -175,10 +176,10 @@ function knowledgeForWriting(item: ExpertKnowledge): ExpertKnowledge {
     ...item,
     // 제목 앞 [검색어]는 어느 글의 답인지 이어 주는 표시입니다. 글감에는 넣지 않습니다.
     topic: withoutAnsweredKeyword(item.topic),
-    raw_text: stripVerificationControlText(item.raw_text),
-    perspective: stripVerificationControlText(item.perspective),
-    case_evidence: stripVerificationControlText(item.case_evidence),
-    differentiator: stripVerificationControlText(item.differentiator),
+    raw_text: knowledgeTextForWriting(item.raw_text),
+    perspective: knowledgeTextForWriting(item.perspective),
+    case_evidence: knowledgeTextForWriting(item.case_evidence),
+    differentiator: knowledgeTextForWriting(item.differentiator),
   };
 }
 
@@ -260,6 +261,10 @@ ${revisionRules}
 ${briefWritingRules(brief ?? null)}
 ${writing ? writingRulesPrompt({ key: writing.plan.ruleKey, category: writing.plan.category, keyword: writing.plan.keyword, title: writing.plan.title }) : ""}
 ${writing?.plan.intent ? searchIntentWritingPrompt(writing.plan.intent) : ""}
+${writing?.plan.intent && slot.channel === "naver_consulting" ? unsupportedPremisePrompt(
+    [writing.plan.intent.question, ...writing.plan.intent.mustAnswer, writing.plan.intent.gap, writing.plan.title || ""],
+    `${writing.policy}\n${researchDossier}`,
+  ) : ""}
 ${writing?.policy || ""}
 ${writing ? NEW_STYLE_RULES : FRIENDLY_EDITORIAL_STYLE_RULES}
 
@@ -516,6 +521,8 @@ async function checkConsistency(input: {
   generated: GeneratedContent;
   writing: WritingPlan | null;
   facts: string;
+  /** 공식 자료만. 디자인 글은 주지 않습니다. 발표 자료를 다루는 글이라 「PT」가 늘 나옵니다. */
+  official?: string;
   deadlineAt: number;
 }): Promise<{ generated: GeneratedContent; record: ConsistencyRecord }> {
   const { slot, generated, writing, facts } = input;
@@ -531,6 +538,7 @@ async function checkConsistency(input: {
     keyword: writing?.keyword,
     intent: writing?.intent,
     facts,
+    official: input.official,
     deadlineAt: input.deadlineAt,
     accept: (next) => editorialPublicationIssues(slot.format, tidy(next)).every((issue) => before.has(issue)),
   });
@@ -938,6 +946,9 @@ export async function generateContentWorkItem(
        * 경쟁사 광고가 같은 꼬리를 씁니다. 도메인으로 품질을 가릴 수 없습니다.
        * 조사 단계는 지금도 읽습니다 — 맥락은 얻되 근거로만 안 씁니다.
        */
+      generated.bodyHtml = withoutUnverifiedMark(generated.bodyHtml);
+      generated.summary = withoutUnverifiedMark(generated.summary || "");
+      generated.faq = (generated.faq || []).map((item) => ({ ...item, answer: withoutUnverifiedMark(item.answer) }));
       generated.sourceUrls = [...new Set(generated.sourceUrls || [])]
         .filter((url) => trustedSourceUrl(url)
           || sourcePool.some((source) => sameHost(source.base_url, url)));
@@ -1035,6 +1046,11 @@ ${JSON.stringify(draftForRepair)}
       brief?.sourceMaterial,
       JSON.stringify(knowledge.filter((item) => plan.knowledgeIds.includes(item.id))),
     ].filter(Boolean).join("\n\n"),
+    ...(writing && slot.channel === "naver_consulting" ? {
+      official: [
+        researchCache.get(`${plan.topicFamily}|${plan.primaryTopic}`)?.dossier, writingContext?.policy, brief?.sourceMaterial,
+      ].filter(Boolean).join("\n\n"),
+    } : {}),
     deadlineAt: checkDeadlineAt,
   });
   const generated = checked.generated;

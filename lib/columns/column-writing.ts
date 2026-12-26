@@ -7,6 +7,7 @@ import {
   type SearchIntent,
 } from "../content-ops/search-intent.ts";
 import { friendlyStyleIssues } from "../content-ops/editorial-style.ts";
+import { SCREENING_RULE } from "../content-ops/screening-claims.ts";
 import type { ColumnTopicPlan } from "./topic-plan.ts";
 
 /**
@@ -115,7 +116,8 @@ export function columnIntentPlanningRules(keywords: ColumnKeyword[]) {
 - mustAnswer: 글이 꼭 답해야 할 것 3~4개.
 - skip: 그 사람에게 필요 없는 곁가지 0~2개.
 - workingTitle 은 검색어를 앞쪽에 두고 맞춤법대로 띄어 쓴다.
-- 금액·날짜 같은 사실은 여기서 정하지 않는다.
+- 금액·날짜 같은 사실은 여기서 정하지 않는다. 심사 방식과 가점도 사실이다. 「PT 심사」, 「멘토링」, 「가점」이 있다고 전제한 질문을 만들지 않는다.
+  심사가 궁금할 것 같으면 「어떻게 심사하나요」처럼 묻는다.
 
 [검색어 표 — 월 검색량. 이번 달 블로그와 최근 칼럼이 쓴 말은 뺐다]
 ${keywords.length ? keywordTable(keywords) : "없음"}`;
@@ -143,6 +145,7 @@ ${writing.order.map((step, index) => `  ${index + 1}. ${step}`).join("\n")}
 - 자료에 없는 비율·기간·금액을 기준처럼 쓰지 않는다. 「80%」, 「최소 6개월」 같은 숫자를 예로도 만들지 않는다.
 - 질문에 답하는 데 필요 없는 예산 규모와 제도 소식은 공식 자료에 있어도 쓰지 않는다. 출처 개수를 채우려고 넣지도 않는다.
 - [울림 정책 소식지 자료]가 있으면 자격, 업력, 한도, 금리, 기간은 그 값으로 쓴다. 조사 결과와 다르면 소식지 자료가 맞다.
+${SCREENING_RULE}
 - 대표의 말은 바로 그 문단의 내용을 말한 것일 때만 인용한다. 앞뒤 문장은 인용의 뜻을 그대로 이어 간다. 반박하거나 다른 결론을 붙이지 않는다.
   질문에 맞는 원천자료가 없으면 contentKind 를 informational 로 하고 인용하지 않는다. 이 규칙이 다른 인용 규칙보다 먼저다.
 - 실제 사례가 없으면 지어내지 않는다. 예를 들 때는 「이해를 돕기 위한 예시」라고 밝히고 「~라면 ~합니다」처럼 가정으로 쓴다.
