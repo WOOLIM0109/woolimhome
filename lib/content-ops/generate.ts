@@ -17,10 +17,9 @@ import { PORTFOLIO_WRITING_RULES } from "./portfolio-rules";
 import { FRIENDLY_EDITORIAL_STYLE_RULES, NEW_EDITORIAL_STYLE_RULES as NEW_STYLE_RULES } from "./editorial-style";
 import { editorialPublicationIssues } from "./editorial-policy";
 import {
-  applyConsistencyFixes, consistencyPrompt, consistencyTimeout, parseConsistencyReply, skippedConsistency,
+  applyConsistencyFixes, CONSISTENCY_SCHEMA, consistencyPrompt, consistencyTimeout, readConsistencyText, skippedConsistency,
   type ConsistencyRecord,
 } from "./consistency-check";
-import { generateGeminiJson } from "@/lib/portfolio/gemini";
 import { insertSentenceBreaks } from "./sentence-breaks-html";
 import type { EditorialSlot } from "./types";
 import {
@@ -530,16 +529,30 @@ async function checkConsistency(input: {
   const timeoutMs = consistencyTimeout(input.deadlineAt);
   if (!timeoutMs) return { generated, record: skippedConsistency("글을 쓰는 데 시간이 다 되어 확인하지 못했습니다.") };
   try {
-    const findings = parseConsistencyReply(await generateGeminiJson([{
-      text: consistencyPrompt({
-        draft: generated,
-        keyword: writing?.keyword,
-        intent: writing?.intent,
-        facts,
-        today: new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }),
-      }),
-    }], { maxOutputTokens: AI_OUTPUT_LIMITS.consistencyCheck, timeoutMs, attempts: 1 }));
-    if (!findings) return { generated, record: skippedConsistency("확인 결과를 읽지 못했습니다.") };
+    const { text: raw, finishReason } = await generateGeminiText({
+      parts: [{
+        text: consistencyPrompt({
+          draft: generated,
+          keyword: writing?.keyword,
+          intent: writing?.intent,
+          facts,
+          today: new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }),
+        }),
+      }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema: CONSISTENCY_SCHEMA,
+        maxOutputTokens: AI_OUTPUT_LIMITS.consistencyCheck,
+        temperature: 0.2,
+      },
+      timeoutMs,
+      attempts: 1,
+    });
+    const findings = readConsistencyText(raw);
+    if (!findings) {
+      console.error(`[앞뒤 확인] 답을 읽지 못함: ${finishReason || "끝난 까닭 없음"}, ${raw.length}자, 첫 글자 ${raw.slice(0, 1)}`);
+      return { generated, record: skippedConsistency("확인 결과를 읽지 못했습니다.") };
+    }
     // 고친 문장 때문에 전에 없던 문체 문제가 생기면 그 문장은 두고 사람에게 넘깁니다.
     const tidy = (draft: GeneratedContent): GeneratedContent => ({
       ...draft,

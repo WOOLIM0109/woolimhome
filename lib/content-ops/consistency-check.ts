@@ -49,6 +49,32 @@ type Draft = {
   faq: { question: string; answer: string }[];
 };
 
+/**
+ * AI 에게 넘기는 응답 설계도.
+ *
+ * 2026-12-26 첫 시험에서 글은 다 썼는데 확인 결과가 정한 모양이 아니어서 읽지 못했습니다.
+ * 설계도를 주면 모양이 정해집니다. fix 와 quote 는 비어 있을 수 있어도 칸은 있어야 합니다.
+ */
+export const CONSISTENCY_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    findings: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          kind: { type: "STRING", enum: Object.keys(CONSISTENCY_KINDS) },
+          quote: { type: "STRING" },
+          fix: { type: "STRING" },
+          why: { type: "STRING" },
+        },
+        required: ["kind", "quote", "fix", "why"],
+      },
+    },
+  },
+  required: ["findings"],
+};
+
 const MAX_FINDINGS = 8;
 /** 답이 돌아올 만한 최소 시간. 이보다 적게 남았으면 부르지 않습니다. */
 const MIN_CHECK_MS = 25_000;
@@ -122,9 +148,19 @@ function text(value: unknown, limit: number) {
   return typeof value === "string" ? value.trim().slice(0, limit) : "";
 }
 
-/** AI 답을 정해진 모양으로 다듬습니다. 모양이 아예 다르면 null. */
+/** AI 가 보낸 글자를 읽습니다. 잘렸거나 JSON 이 아니면 null. */
+export function readConsistencyText(raw: string): ConsistencyFinding[] | null {
+  try {
+    return parseConsistencyReply(JSON.parse(raw.replace(/^\s*```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "")));
+  } catch {
+    return null;
+  }
+}
+
+/** AI 답을 정해진 모양으로 다듬습니다. 목록만 보낸 것도 받습니다. 모양이 아예 다르면 null. */
 export function parseConsistencyReply(value: unknown): ConsistencyFinding[] | null {
-  const list = value && typeof value === "object" ? (value as { findings?: unknown }).findings : null;
+  const list = Array.isArray(value) ? value
+    : value && typeof value === "object" ? (value as { findings?: unknown }).findings : null;
   if (!Array.isArray(list)) return null;
   return list.flatMap((item) => {
     if (!item || typeof item !== "object") return [];
