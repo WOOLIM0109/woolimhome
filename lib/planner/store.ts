@@ -53,7 +53,7 @@ export async function loadPlanner(requestedMonth: string | null): Promise<Planne
   const [plans, boards, keywords, knowledge] = await Promise.all([
     db.from("content_plans").select("*").in("month", months),
     db.from("content_weekly_boards").select("*").eq("week_start", weekStart).maybeSingle(),
-    db.from("content_keywords").select("channel,category,keyword,monthly_search")
+    db.from("content_keywords").select("channel,category,keyword,monthly_search,topic")
       .order("monthly_search", { ascending: false }).limit(1000),
     db.from("content_knowledge_documents").select("as_of,body").eq("kind", "policy_changes").maybeSingle(),
   ]);
@@ -74,7 +74,7 @@ export async function loadPlanner(requestedMonth: string | null): Promise<Planne
     board: boards.data ? boardFrom(boards.data) : null,
     boardVersion: boards.data?.version ?? 0,
     keywords: (keywords.data || []).map((row) => ({
-      channel: row.channel, category: row.category, keyword: row.keyword, monthlySearch: row.monthly_search,
+      channel: row.channel, category: row.category, keyword: row.keyword, monthlySearch: row.monthly_search, topic: row.topic,
     })),
     policyChanges: (knowledge.data && parsePolicyChanges(knowledge.data.body)) || [],
     knowledgeAsOf: knowledge.data?.as_of ?? null,

@@ -64,6 +64,8 @@ export type PlannerKeyword = {
   category: string;
   keyword: string;
   monthlySearch: number;
+  /** 같은 글이 되기 쉬운 말의 묶음. 묶음 이름은 먼저 쓸 검색어입니다. 없으면 혼자입니다. */
+  topic?: string | null;
 };
 
 export type ProposalKind = "task" | "topic" | "style";

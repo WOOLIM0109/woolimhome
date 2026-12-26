@@ -25,9 +25,9 @@ export type KeywordReport = {
 
 async function knownKeywords(): Promise<PlannerKeyword[]> {
   const { data, error } = await contentAdmin().from("content_keywords")
-    .select("channel,category,keyword,monthly_search").limit(1000);
+    .select("channel,category,keyword,monthly_search,topic").limit(1000);
   if (error) throw new Error(error.message);
-  return (data || []).map((row) => ({ channel: row.channel, category: row.category, keyword: row.keyword, monthlySearch: row.monthly_search }));
+  return (data || []).map((row) => ({ channel: row.channel, category: row.category, keyword: row.keyword, monthlySearch: row.monthly_search, topic: row.topic }));
 }
 
 export async function lastKeywordCheck() {
@@ -62,7 +62,7 @@ export async function refreshKeywordReport(actor: string) {
     const pool = candidatePool(rows, [...known.map((item) => item.keyword), ...(decided || []).map((row) => row.keyword as string)]);
     if (pool.length) {
       const { text } = await runBudgetedGeminiAutomation({
-        operation: "keyword-candidates", actor, plannedCalls: 1, estimatedInputTokens: 3_000, estimatedOutputTokens: 5_000,
+        operation: "keyword-candidates", actor, plannedCalls: 1, estimatedInputTokens: 6_000, estimatedOutputTokens: 5_000,
       }, () => generateGeminiText({
         model: GEMINI_AUTOMATION_MODEL, parts: [{ text: candidatePrompt(pool) }],
         generationConfig: { temperature: 0.2, maxOutputTokens: 10_000, responseMimeType: "application/json" },

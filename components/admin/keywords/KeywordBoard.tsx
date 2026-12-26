@@ -18,6 +18,7 @@ export default function KeywordBoard() {
   const [report, setReport] = useState<KeywordReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [group, setGroup] = useState("");
 
   const call = useCallback(async (body?: unknown) => {
     const response = await fetch("/api/admin/keywords", body
@@ -44,6 +45,9 @@ export default function KeywordBoard() {
   };
 
   if (!report) return <p className="mt-8 text-[var(--muted)]">{message || "검색어를 불러오는 중입니다."}</p>;
+  const groupOf = (row: { channel: BlogChannel; category: string }) => `${CHANNELS[row.channel]} · ${row.category}`;
+  const groups = (Object.keys(CHANNELS) as BlogChannel[]).flatMap((channel) => KEYWORD_CATEGORIES[channel].map((category) => groupOf({ channel, category })));
+  const rows = report.rows.filter((row) => !group || groupOf(row) === group);
   return (
     <>
       <div className="mt-6 flex flex-wrap items-center justify-between gap-4 bg-[#f7f7f7] p-4 text-sm leading-6">
@@ -69,16 +73,25 @@ export default function KeywordBoard() {
       ) : <p className="mt-4 border border-dashed border-[var(--line)] p-5 text-sm text-[var(--muted)]">새로 권할 검색어가 없습니다. 다음 조회 때 다시 찾습니다.</p>}
 
       <h2 className="mt-10 text-lg font-bold">지금 쓰는 검색어 {report.rows.length}개</h2>
+      <p className="mt-1 text-sm text-[var(--muted)]">비슷한 말은 한 묶음으로 봅니다. 주제표를 짤 때 다른 묶음부터 고르므로 같은 달에 비슷한 글이 겹치지 않습니다.</p>
+      <label className="mt-4 flex flex-wrap items-center gap-3 text-sm font-bold">
+        분류
+        <select className="h-10 border border-[var(--line)] px-2 font-normal" value={group} onChange={(event) => setGroup(event.target.value)}>
+          <option value="">전체 {report.rows.length}개</option>
+          {groups.map((name) => <option key={name} value={name}>{name} {report.rows.filter((row) => groupOf(row) === name).length}개</option>)}
+        </select>
+      </label>
       <div className="mt-4 overflow-x-auto">
-        <table className="w-full min-w-[640px] text-left text-sm">
+        <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="border-y border-[#262626]">
-            <tr>{["검색어", "분류", "한 달 검색", "지난번보다", "쓴 글", "문의(90일)"].map((label) => <th key={label} className="px-2 py-3">{label}</th>)}</tr>
+            <tr>{["검색어", "묶음", "분류", "한 달 검색", "지난번보다", "쓴 글", "문의(90일)"].map((label) => <th key={label} className="px-2 py-3">{label}</th>)}</tr>
           </thead>
           <tbody>
-            {report.rows.map((row) => (
+            {rows.map((row) => (
               <tr key={`${row.channel}-${row.keyword}`} className="border-b border-[var(--line)]">
                 <td className="px-2 py-3 font-bold">{row.keyword}</td>
-                <td className="px-2 py-3 text-[var(--muted)]">{CHANNELS[row.channel]} · {row.category}</td>
+                <td className="px-2 py-3 text-[var(--muted)]">{row.topic || row.keyword}</td>
+                <td className="px-2 py-3 text-[var(--muted)]">{groupOf(row)}</td>
                 <td className="px-2 py-3">{number(row.monthlySearch)}회</td>
                 <td className="px-2 py-3">{change(row.monthlySearch, row.previous)}</td>
                 <td className="px-2 py-3">{row.posts ? `${row.posts}편 (마지막 ${row.lastDate?.slice(5).replace("-", "/")})` : "없음"}</td>
