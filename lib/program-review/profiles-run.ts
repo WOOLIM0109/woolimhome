@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  customerEntityMatchProfile, customerMatchProfile, hasCustomerSupportProject,
+  customerEntityMatchProfile, hasCustomerSupportProject,
   hasRecentRegisteredProject, selfMatchProfiles, WOOLIMWORKS_API_FIELD_NAMES,
   type AgentCustomer, type AgentProject, type CachedCustomerProfile, type MatchProfile,
 } from "./profiles.ts";
 import {
-  entityTargetId, groupByCustomer, isConsultingCustomer, listActiveCustomerProfiles,
+  entityTargetId, groupByCustomer, listActiveCustomerProfiles,
   listCustomerProfilesForMatching, type CustomerProfileRow,
 } from "./customer-profiles.ts";
 
@@ -135,8 +135,8 @@ async function matchProfiles(admin: SupabaseClient, customers: CachedCustomerPro
 
 /**
  * 고객사 하나를 **사업자마다 한 줄**로 펼칩니다. 판정 단위가 사업자여서입니다.
- * 요건을 적어 두지 않은 고객사는 예전과 똑같이 한 줄로 둡니다 —
- * 적기 전과 후에 판정이 끊기지 않게 하려는 것입니다.
+ * 요건을 적어 켜 둔 사업자만 대상입니다 (2026-12-27). 하루치 캐시에 예전 기준으로
+ * 들어온 고객사가 남아 있어도 여기서 빠집니다.
  */
 export function expandCustomers(
   customers: readonly CachedCustomerProfile[],
@@ -146,10 +146,8 @@ export function expandCustomers(
   return customers.flatMap((customer) => {
     const all = byCustomer.get(customer.id) ?? [];
     const entities = all.filter((row) => row.active);
-    // 적어 둔 사업자가 아예 없으면 예전처럼 한 줄로 둔다 (적기 전과 후에 끊기면 안 된다).
-    if (!all.length) return [customerMatchProfile(customer)];
-    // 적어 두었는데 **다 꺼 두었다면** 대상이 아니라고 정하신 것이다. 뺀다.
-    if (!entities.length) return [];
+    // 적어 둔 사업자가 없거나 **다 꺼 두었다면** 대상이 아니다. 뺀다.
+    if (!all.length || !entities.length) return [];
     return entities.map((entity) => customerEntityMatchProfile(customer, {
       entityKey: entity.entity_key, entityName: entity.entity_name,
       profile: (entity.profile ?? {}) as Record<string, unknown>,
@@ -240,21 +238,14 @@ async function refresh(admin: SupabaseClient, day: string, now: Date, options: L
     let state = parseState(stored.data?.refresh_state, day);
     if (!state) {
       const everyone = customersFromResponse(await request("/api/agent/customers"));
-      // ★ 지원사업 매칭 대상만 남깁니다.
-      // 전에는 '최근 프로젝트가 있거나 지원사업 이력이 있으면' 이라 468곳 중
-      // 467곳이 통과했습니다. 그 468곳의 **상세를 한 곳씩** 물어보느라
-      // 1.1초 간격 × 40곳씩 12번에 나눠 돌았고, 그동안 매칭은 멈춰 있었습니다.
-      // 컨설팅 고객사(실측 12곳)만 보면 한 번에 끝납니다.
-      // 요건을 적어 둔 고객사는 대표님이 대상이라고 정한 것이므로 함께 남깁니다.
+      // ★ 지원사업 매칭 대상은 **대표님이 요건을 적어 켜 둔 고객사만**입니다 (2026-12-27).
+      // 전에는 울림웍스의 '진행 중 · 계약됨 · 지원사업 이력' 으로 컨설팅 고객사를 짐작했는데,
+      // 디자인 계약 고객사까지 들어왔습니다. 컨설팅인지 디자인인지는 울림웍스에 없어서
+      // 짐작으로는 가를 수 없습니다. 대상을 늘리려면 관리자 화면에서 사업자를 추가합니다.
       let written: Set<string>;
       try { written = new Set((await listActiveCustomerProfiles(admin)).map((row) => row.customer_id)); }
       catch { failure("customer_profiles_read", "고객사 요건을 읽지 못했습니다."); }
-      const customers = everyone.filter((customer) =>
-        isConsultingCustomer({
-          id: customer.id, name: customer.name, region: customer.region, founded_on: customer.foundedOn,
-          display_status: customer.displayStatus, contract_status: customer.contractStatus,
-          support_projects: customer.supportProjects,
-        }) || written.has(customer.id));
+      const customers = everyone.filter((customer) => written.has(customer.id));
       const projects = projectsFromResponse(await request("/api/agent/projects?customerId="));
       const grouped = new Map<string, AgentProject[]>();
       for (const project of projects) {
