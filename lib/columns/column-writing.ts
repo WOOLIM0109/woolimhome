@@ -142,15 +142,22 @@ ${writing.order.map((step, index) => `  ${index + 1}. ${step}`).join("\n")}
   제도 이름처럼 꼭 써야 하는 말은 처음 나올 때 바로 옆에서 풀어 쓴다.
 - 자료에 없는 비율·기간·금액을 기준처럼 쓰지 않는다. 「80%」, 「최소 6개월」 같은 숫자를 예로도 만들지 않는다.
 - 질문에 답하는 데 필요 없는 예산 규모와 제도 소식은 공식 자료에 있어도 쓰지 않는다. 출처 개수를 채우려고 넣지도 않는다.
+- [울림 정책 소식지 자료]가 있으면 자격, 업력, 한도, 금리, 기간은 그 값으로 쓴다. 조사 결과와 다르면 소식지 자료가 맞다.
 - 대표의 말은 바로 그 문단의 내용을 말한 것일 때만 인용한다. 앞뒤 문장은 인용의 뜻을 그대로 이어 간다. 반박하거나 다른 결론을 붙이지 않는다.
   질문에 맞는 원천자료가 없으면 contentKind 를 informational 로 하고 인용하지 않는다. 이 규칙이 다른 인용 규칙보다 먼저다.
-- 실제 사례가 없으면 지어내지 않는다. 예를 들 때는 「이해를 돕기 위한 예시」라고 밝힌다.
+- 실제 사례가 없으면 지어내지 않는다. 예를 들 때는 「이해를 돕기 위한 예시」라고 밝히고 「~라면 ~합니다」처럼 가정으로 쓴다.
+  예시를 「통과한 사례가 있습니다」, 「지적받는 경우가 있습니다」처럼 있었던 일로 쓰지 않는다.
+- 인용할 때는 바로 앞 문장에서 「울림컴퍼니 대표는 이렇게 말합니다」처럼 누구의 말인지 밝힌다.
+- 대출과 지원사업은 다른 것이다. 지원사업을 두고 한 대표의 말을 대출 글에 쓰지 않고, 그 반대도 마찬가지다.
+- excerpt 는 질문에 대한 답을 한두 문장으로 쓴다. 비워 두지 않는다.
 - FAQ는 본문에서 다루지 못한, 사람들이 실제로 묻는 질문이 있을 때만 0~3개 쓴다. 질문은 실제 기업 고객의 말로 쓴다.
 - FAQ 답은 본문과 같은 사업의 조건으로 쓴다. 이름이 비슷한 다른 사업의 자격·금액·시기를 섞지 않는다.
 - 통합공고에 없거나 끝난 사업을 신청할 길처럼 안내하지 않는다.
 - 납세증명서처럼 유효기간이 짧은 서류는 미리 떼라고 하지 않는다. 접수 직전에 발급하라고 쓴다.
 - 금액이 정해지지 않은 울림 서비스 가격은 숫자로 쓰지 않는다.
-- 글 끝에 상담 안내나 회사 소개를 쓰지 않는다. 화면 아래에 상담 안내가 따로 있다.`;
+${writing.intent ? `- 꼭 답할 것은 처음부터 이렇게 쓴다.
+${columnDeepeningGuide(writing)}
+` : ""}- 글 끝에 상담 안내나 회사 소개를 쓰지 않는다. 화면 아래에 상담 안내가 따로 있다.`;
 }
 
 /** 얕은 글을 다시 쓸 때, 꼭 답할 것마다 무엇을 채울지. */
@@ -184,15 +191,53 @@ export function hardWordIssues(html: string, keyword?: string | null) {
     : [];
 }
 
+/** 정보형 글에서 인용문을 뺍니다. 맞는 대표 말씀이 없을 때 쓰는 유형이라, 있으면 잘못 끼워 넣은 것입니다. */
+export function withoutQuotes(html: string) {
+  return html.replace(/<blockquote[\s>][\s\S]*?<\/blockquote>/gi, "");
+}
+
+/** 목록과 검색 결과에 나갈 요약. 비어 왔으면 첫 문단에서 가져옵니다. */
+export function columnExcerpt(excerpt: string | null | undefined, bodyHtml: string) {
+  if (excerpt?.trim()) return excerpt.trim();
+  const first = (bodyHtml.match(/<p[\s>][\s\S]*?<\/p>/i)?.[0] || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  let summary = "";
+  for (const sentence of first.split(/(?<=[.!?])\s+/)) {
+    if (summary && summary.length + sentence.length > 160) break;
+    summary = `${summary} ${sentence}`.trim();
+  }
+  return summary.slice(0, 200);
+}
+
+/** 깨진 글자, 있었던 일처럼 쓴 예시, 누구 말인지 없는 인용. 걸리면 그 부분만 다시 씁니다. */
+export function wordingIssues(html: string) {
+  const issues: string[] = [];
+  const text = html.replace(/<svg[\s>][\s\S]*?<\/svg>/gi, " ").replace(/<br\b[^>]*>/gi, " ").replace(/<\/?strong>/gi, "")
+    .replace(/<[^>]+>/g, "\n").replace(/[ \t]+/g, " ");
+  const stray = text.match(/[가-힣] (?!(?:vs|or|and|of|cm|mm|km|kg|ml|pdf|ppt|hwp|jpg|png|app|web|ai) )[a-z]{1,4} [가-힣]+/);
+  if (stray) issues.push(`글자가 깨진 곳이 있습니다. 문맥에 맞는 우리말로 고쳐 주세요. (${stray[0]})`);
+  const fake = text.split(/\n|(?<=[.!?]) /).find((line) => /예시/.test(line) && /(?:사례|경우|적)[이가]? ?(?:있습니다|있었습니다|많습니다)/.test(line));
+  if (fake) issues.push(`예시를 실제 있었던 일처럼 썼습니다. 「~라면 ~합니다」로 바꿔 주세요. (${fake.trim().slice(0, 60)})`);
+  for (const match of html.matchAll(/<blockquote[\s>][\s\S]*?<\/blockquote>/gi)) {
+    const around = `${html.slice(0, match.index).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(-120)} ${match[0]}`;
+    if (!around.includes("대표")) {
+      issues.push("인용문이 누구의 말인지 없습니다. 바로 앞 문장에서 울림컴퍼니 대표의 말이라고 밝혀 주세요. 인용문은 바꾸지 마세요.");
+      break;
+    }
+  }
+  return issues;
+}
+
 /** 새 기준 글의 검사. 분량·소제목·볼드의 최소 기준은 없고, 많은 쪽과 끊긴 글만 봅니다. */
 export function columnWritingIssues(input: {
   chars: number;
   proseHtml: string;
+  bodyHtml: string;
   faqs: { question: string; answer: string }[];
   keyword?: string | null;
 }) {
   const styleIssues = friendlyStyleIssues(input.proseHtml, input.faqs, { minimumEmphasis: false });
   styleIssues.push(...hardWordIssues(`${input.proseHtml} ${input.faqs.map((faq) => `${faq.question} ${faq.answer}`).join(" ")}`, input.keyword));
+  styleIssues.push(...wordingIssues(input.bodyHtml));
   if (input.faqs.length > 4) styleIssues.push("FAQ는 4개 이하로 줄여 주세요.");
   return {
     structureIssues: input.chars < COLUMN_BROKEN_BODY_CHARS

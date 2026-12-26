@@ -122,6 +122,21 @@ export function unsupportedNumbers(draft: Draft, facts: string) {
   return [...found].map(([value, sentence]) => ({ value, sentence }));
 }
 
+/**
+ * 소식지 자료에 없는 금액·비율·기간. 틀렸다는 뜻이 아니라 공고와 대조할 곳입니다.
+ *
+ * 2026-12-27 시험 칼럼은 소식지에 「7년 미만, 2억」이 있는데 인터넷의 지난해 조건
+ * 「3년 미만, 1억」을 썼고, 조사 결과에도 그렇게 적혀 있어 확인을 통과했습니다.
+ */
+export function termsOutsidePolicy(draft: Draft, policy: string) {
+  const seen = new Set<string>();
+  return unsupportedNumbers(draft, policy).filter((item) => {
+    if (!/(?:억|만|%|퍼센트|년|개월)$/.test(item.value) || seen.has(item.sentence)) return false;
+    seen.add(item.sentence);
+    return true;
+  });
+}
+
 export function consistencyPrompt(input: {
   draft: Draft;
   keyword?: string | null;
