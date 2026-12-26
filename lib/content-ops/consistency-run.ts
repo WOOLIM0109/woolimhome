@@ -20,7 +20,7 @@ export async function runConsistencyCheck<T extends Input["draft"]>(input: Omit<
   accept: (draft: T) => boolean;
   /** 확인 뒤에도 자료에 없는 숫자가 남으면 사람에게 보여 줍니다. */
   flagNumbers?: boolean;
-  /** 소식지 자료. 여기 없는 금액·기간·비율이 글에 있으면 공고와 대조하라고 남깁니다. */
+  /** 소식지 자료. 맞는 자료가 없으면 빈 글을 넘깁니다. 여기 없는 금액·기간·비율이 글에 있으면 공고와 대조하라고 남깁니다. */
   policy?: string;
 }): Promise<{ draft: T; record: ConsistencyRecord }> {
   const { draft: original, facts, accept } = input;
@@ -59,7 +59,15 @@ export async function runConsistencyCheck<T extends Input["draft"]>(input: Omit<
         open.push({ kind: "unsupported", quote: item.sentence, fix: "", why: `「${item.value}」의 근거를 자료에서 찾지 못했습니다.` });
       }
     }
-    if (input.policy) {
+    if (input.policy === "") {
+      const values = termsOutsidePolicy(draft, "");
+      if (values.length) {
+        open.push({
+          kind: "unsupported", quote: values[0].sentence, fix: "",
+          why: `소식지에 이 사업의 자료가 없어 조건을 견주지 못했습니다. 글에 있는 금액과 기간(${values.map((item) => item.value).slice(0, 8).join(", ")})을 올해 공고와 대조해 주세요.`,
+        });
+      }
+    } else if (input.policy) {
       for (const item of termsOutsidePolicy(draft, input.policy)) {
         if (open.some((other) => other.quote.replace(/<[^>]+>/g, "") === item.sentence)) continue;
         open.push({ kind: "unsupported", quote: item.sentence, fix: "", why: `「${item.value}」은 소식지 자료에 없는 조건입니다. 올해 공고와 대조해 주세요.` });
