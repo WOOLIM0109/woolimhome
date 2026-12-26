@@ -4,7 +4,7 @@ import { generateGeminiText } from "@/lib/gemini/client";
 import { stripVerificationControlText } from "@/lib/columns/verification";
 import { researchOfficialFacts } from "@/lib/research/official";
 import { briefPlanningRules, briefWritingRules, splitBriefSourceUrls, type ContentBrief } from "./brief";
-import { assertStageFits, deadlineExceeded } from "./deadline";
+import { assertStageFits, deadlineExceeded, GENERATION_BUDGET_MS } from "./deadline";
 import { AI_ATTEMPTS, AI_INPUT_LIMITS, AI_OUTPUT_LIMITS, RESEARCH_REUSE_HOURS } from "@/lib/ai-budget";
 import { sameHost, trustedSourceUrl } from "@/lib/research/trusted-sources";
 import { appendStatusChange } from "./status-history";
@@ -16,6 +16,11 @@ import {
 import { PORTFOLIO_WRITING_RULES } from "./portfolio-rules";
 import { FRIENDLY_EDITORIAL_STYLE_RULES, NEW_EDITORIAL_STYLE_RULES as NEW_STYLE_RULES } from "./editorial-style";
 import { editorialPublicationIssues } from "./editorial-policy";
+import {
+  applyConsistencyFixes, consistencyPrompt, consistencyTimeout, parseConsistencyReply, skippedConsistency,
+  type ConsistencyRecord,
+} from "./consistency-check";
+import { generateGeminiJson } from "@/lib/portfolio/gemini";
 import { insertSentenceBreaks } from "./sentence-breaks-html";
 import type { EditorialSlot } from "./types";
 import {
@@ -508,6 +513,52 @@ async function requestGeneratedContent({
   throw new Error(`AI 응답 형식을 두 번 복구하지 못했습니다: ${detail}`);
 }
 
+/**
+ * 다 쓴 글의 앞뒤를 한 번 더 봅니다.
+ *
+ * 실패해도 던지지 않습니다. 이미 요금을 내고 쓴 글을 확인 때문에 잃으면 안 됩니다.
+ * 못 봤으면 못 봤다고 남겨, 검토하는 사람이 직접 보게 합니다.
+ */
+async function checkConsistency(input: {
+  slot: EditorialSlot;
+  generated: GeneratedContent;
+  writing: WritingPlan | null;
+  facts: string;
+  deadlineAt: number;
+}): Promise<{ generated: GeneratedContent; record: ConsistencyRecord }> {
+  const { slot, generated, writing, facts } = input;
+  const timeoutMs = consistencyTimeout(input.deadlineAt);
+  if (!timeoutMs) return { generated, record: skippedConsistency("글을 쓰는 데 시간이 다 되어 확인하지 못했습니다.") };
+  try {
+    const findings = parseConsistencyReply(await generateGeminiJson([{
+      text: consistencyPrompt({
+        draft: generated,
+        keyword: writing?.keyword,
+        intent: writing?.intent,
+        facts,
+        today: new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }),
+      }),
+    }], { maxOutputTokens: AI_OUTPUT_LIMITS.consistencyCheck, timeoutMs, attempts: 1 }));
+    if (!findings) return { generated, record: skippedConsistency("확인 결과를 읽지 못했습니다.") };
+    // 고친 문장 때문에 전에 없던 문체 문제가 생기면 그 문장은 두고 사람에게 넘깁니다.
+    const tidy = (draft: GeneratedContent): GeneratedContent => ({
+      ...draft,
+      bodyHtml: insertSentenceBreaks(sanitizeGeneratedHtml(draft.bodyHtml)),
+      faq: draft.faq.map((item) => ({ ...item, answer: sanitizeInlineHtml(item.answer) })),
+    });
+    const before = new Set(editorialPublicationIssues(slot.format, generated));
+    const { draft, fixed, open } = applyConsistencyFixes(generated, findings, facts, (next) => (
+      editorialPublicationIssues(slot.format, tidy(next)).every((issue) => before.has(issue))
+    ));
+    return {
+      generated: fixed.length ? tidy(draft) : generated,
+      record: { status: "checked", checkedAt: new Date().toISOString(), fixed, open },
+    };
+  } catch {
+    return { generated, record: skippedConsistency("AI가 답하지 않아 확인하지 못했습니다.") };
+  }
+}
+
 export async function generateContentWorkItem(
   slot: EditorialSlot,
   scheduleKey: string,
@@ -533,6 +584,8 @@ export async function generateContentWorkItem(
   if (!apiKey) throw new Error("GEMINI_API_KEY가 설정되지 않았습니다.");
   const brief = options.brief || null;
   const deadlineAt = options.deadlineAt || null;
+  // 관리자가 직접 누른 요청에는 마감이 없습니다. 확인 단계만은 함수 상한을 넘지 않게 따로 잽니다.
+  const checkDeadlineAt = deadlineAt || Date.now() + GENERATION_BUDGET_MS;
   if (slot.channel === "naver_design" && slot.format === "portfolio") {
     throw new Error("포트폴리오형은 실제 프로젝트 원본과 완성 이미지가 연결된 뒤에만 생성합니다.");
   }
@@ -988,11 +1041,27 @@ ${JSON.stringify(draftForRepair)}
     }
   }
   if (!selected) throw new Error("본문 후보를 만들지 못했습니다.");
-  const { generated, plan, novelty, issues, plainLength, h2Count, faqCount, sourcePool } = selected;
+  const { plan, novelty, issues, faqCount, sourcePool } = selected;
   if (await generationCancellationRequested(scheduleKey)) {
     await removeCancelledGeneration(scheduleKey);
     throw new Error("GENERATION_CANCELLED");
   }
+  const checked = await checkConsistency({
+    slot,
+    generated: selected.generated,
+    writing,
+    facts: [
+      researchCache.get(`${plan.topicFamily}|${plan.primaryTopic}`)?.dossier,
+      writingContext?.policy,
+      caseNotePrompt(writingContext?.material),
+      brief?.sourceMaterial,
+      JSON.stringify(knowledge.filter((item) => plan.knowledgeIds.includes(item.id))),
+    ].filter(Boolean).join("\n\n"),
+    deadlineAt: checkDeadlineAt,
+  });
+  const generated = checked.generated;
+  const plainLength = clean(generated.bodyHtml).replace(/\s/g, "").length;
+  const h2Count = (generated.bodyHtml.match(/<h2[\s>]/gi) || []).length;
   const status = issues.length ? "on_hold" : "review_required";
   // 막지는 않았지만 알고 계셔야 하는 것들입니다.
   // 읽지 못한 링크와, 지정 주제라서 넘긴 중복 경고가 여기 모입니다.
@@ -1061,6 +1130,7 @@ ${JSON.stringify(draftForRepair)}
         },
       } : {}),
       validation: { plainLength, h2Count, faqCount, issues },
+      consistencyCheck: checked.record,
       novelty: {
         plan,
         duplicate: novelty.duplicate,
