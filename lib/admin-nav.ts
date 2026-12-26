@@ -44,6 +44,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/admin/reviews", label: "검토 요청" },
       { href: "/admin/schedule", label: "발행 일정" },
+      { href: "/admin/reuse", label: "다시 쓰기" },
     ],
   },
   {
