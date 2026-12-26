@@ -16,6 +16,17 @@ export function searchTerms(plan: Pick<WritingPlan, "keyword">) {
   return keyword.length >= 2 ? [keyword] : [];
 }
 
+/**
+ * 검색어가 속한 사업의 정식 이름. 소식지에는 정식 이름만 적혀 있습니다.
+ *
+ * 「청년창업자금대출」로 쓴 칼럼이 「청년전용창업자금」 자료를 못 찾아 지난해 한도를 썼습니다
+ * (2026-12-27). 「정책자금」처럼 넓은 묶음 이름은 상관없는 문단까지 끌어오므로 쓰지 않습니다.
+ */
+export function programName(row: { category?: string | null; topic?: string | null } | null | undefined) {
+  const topic = (row?.topic || "").replace(/\s/g, "");
+  return ["공고 소식", "정책자금"].includes(row?.category || "") && topic.length >= 5 ? topic : null;
+}
+
 /** 제도 변화 중 이 검색어를 직접 다루는 것만 고릅니다. */
 export function relevantChanges<T extends { title: string; detail: string; suggestion?: { keyword: string } }>(
   changes: T[],
@@ -52,14 +63,21 @@ export function factExcerpt(body: string, terms: string[], limit = FACT_EXCERPT_
  * 엉뚱한 사업을 준비합니다. 컨설팅 블로그와 홈페이지 칼럼에 씁니다.
  */
 export async function policyKnowledgePrompt(plan: Pick<WritingPlan, "keyword">) {
-  const { data, error } = await createAdminClient()
-    .from("content_knowledge_documents")
-    .select("kind,as_of,body")
-    .in("kind", ["policy_facts", "policy_changes"]);
+  const db = createAdminClient();
+  const terms = searchTerms(plan);
+  const [{ data, error }, group] = await Promise.all([
+    db.from("content_knowledge_documents")
+      .select("kind,as_of,body")
+      .in("kind", ["policy_facts", "policy_changes"]),
+    terms.length
+      ? db.from("content_keywords").select("category,topic").eq("channel", "naver_consulting").eq("keyword", terms[0]).maybeSingle()
+      : { data: null },
+  ]);
+  const program = programName(group.data);
+  if (program && !terms.includes(program)) terms.push(program);
   if (error || !data?.length) return "";
   const facts = data.find((row) => row.kind === "policy_facts");
   const changesRow = data.find((row) => row.kind === "policy_changes");
-  const terms = searchTerms(plan);
   const changes = relevantChanges(changesRow ? parsePolicyChanges(changesRow.body) || [] : [], terms);
   const excerpt = facts ? factExcerpt(facts.body, terms) : "";
   if (!excerpt && !changes.length) return "";
