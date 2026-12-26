@@ -34,7 +34,8 @@ export function sourceText(source: ReuseSource) {
 }
 
 const COMMON = `- 아래 블로그 글에 있는 사실만 쓴다. 금액, 날짜, 기간, 비율, 자격, 회사 이름을 새로 만들거나 바꾸지 않는다.
-- 「보도 기준」이나 「미정」이라고 한 것은 확정처럼 쓰지 않는다. 선정이나 대출 승인을 보장하는 말을 쓰지 않는다.
+- 「이전 공고 기준」, 「보도 기준」, 「미정」처럼 붙은 조건은 줄이더라도 숫자와 함께 남긴다. 조건을 떼면 확정처럼 읽힌다. 자리가 모자라면 그 숫자를 아예 쓰지 않는다.
+- 선정이나 대출 승인을 보장하거나 합격률을 높인다고 말하지 않는다.
 - 사업을 처음 하는 사람도 아는 쉬운 존댓말로 쓴다. 한 문장은 짧게 끊는다.
 - 「지금 바로」, 「놓치지 마세요」, 「꿀팁」, 「대박」 같은 광고 말투와 과장, 느낌표 반복, 그림 문자를 쓰지 않는다.
 - 첫 줄에서 읽는 사람이 겪는 상황이나 결론을 바로 말한다. 회사 소개로 시작하지 않는다.
@@ -124,7 +125,30 @@ export function captionText(body: InstagramBody) {
   return `${body.caption}${body.hashtags.length ? `\n\n${body.hashtags.map((tag) => `#${tag}`).join(" ")}` : ""}`;
 }
 
-const AD_WORDS = /지금 바로|놓치지 마세요|꿀팁|대박|무조건 (?:통과|선정|합격|승인)|100% (?:통과|선정|합격|승인)|보장(?:합니다|해 드립니다|됩니다)/;
+const AD_WORDS = /지금 바로|놓치지 마세요|꿀팁|대박|무조건 (?:통과|선정|합격|승인)|100% (?:통과|선정|합격|승인)|보장(?:합니다|해 드립니다|됩니다)|(?:합격|선정|승인|통과)(?:률|율| ?가능성)[을이]? ?(?:높|올)[가-힣]*/;
+
+const CONDITION = /이전 공고|지난 공고|작년|지난해|전년|보도|기사|미정|정부안|잠정/;
+
+/**
+ * 블로그에서 조건을 달아 쓴 숫자인데 조건 없이 옮긴 곳.
+ *
+ * 2026-12-27 첫 견본이 「이전 공고 기준 최대 1억 원」을 2027년 확정 금액처럼 썼습니다.
+ * 글에 있는 숫자라 숫자 대조로는 걸리지 않습니다.
+ */
+function droppedConditions(parts: string[], source: ReuseSource) {
+  const split = (text: string) => text.split(/\n|(?<=[.!?])\s+/).map((line) => line.trim()).filter(Boolean);
+  const numbers = (line: string) => (line.match(/\d[\d,.]*\s*(?:%|퍼센트|억|만|개사|개월|건)/g) || []).map((value) => value.replace(/[\s,]/g, ""));
+  const lines = split(sourceText(source));
+  const found = new Map<string, string>();
+  for (const line of parts.flatMap(split)) {
+    if (CONDITION.test(line)) continue;
+    for (const value of numbers(line)) {
+      const origins = lines.filter((item) => numbers(item).includes(value));
+      if (origins.length && origins.every((item) => CONDITION.test(item)) && !found.has(value)) found.set(value, line);
+    }
+  }
+  return [...found].map(([value, line]) => `블로그 글에는 「이전 공고 기준」 같은 조건이 붙은 숫자입니다. 조건 없이 쓰면 확정처럼 읽힙니다: 「${value}」 (${line.slice(0, 60)})`);
+}
 
 /** 사람이 볼 곳. 저장은 막지 않습니다. */
 export function socialWarnings(body: SocialBody, source: ReuseSource): string[] {
@@ -133,6 +157,7 @@ export function socialWarnings(body: SocialBody, source: ReuseSource): string[] 
     { title: "", summary: "", bodyHtml: parts.map((part) => `<p>${part.replace(/\n/g, "</p><p>")}</p>`).join(""), faq: [] },
     sourceText(source),
   ).map((item) => `블로그 글에 없는 숫자입니다: 「${item.value}」 (${item.sentence.slice(0, 60)})`);
+  warnings.push(...droppedConditions(parts, source));
   const ad = parts.join("\n").match(AD_WORDS);
   if (ad) warnings.push(`광고처럼 들리거나 결과를 보장하는 말이 있습니다: 「${ad[0]}」`);
   if (/https?:\/\/|www\./i.test(parts.join("\n"))) warnings.push("주소(URL)가 들어 있습니다. 맞는 주소인지 확인해 주세요.");
