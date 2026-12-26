@@ -10,6 +10,7 @@ import { sanitizeGeneratedHtml, sanitizeInlineHtml } from "@/lib/security/html";
 import {
   FRIENDLY_EDITORIAL_STYLE_RULES,
   friendlyStyleIssues,
+  NEW_EDITORIAL_STYLE_RULES,
   splitPublicationIssues,
 } from "@/lib/content-ops/editorial-style";
 import {
@@ -23,8 +24,17 @@ import { COLUMN_CATEGORIES, columnCategory } from "./categories";
 import { normalizeDraft } from "./normalize";
 import { assessNovelty, fingerprintFromGenerated } from "@/lib/content-ops/novelty";
 import { insertSentenceBreaks } from "@/lib/content-ops/sentence-breaks-html";
+import { loadWritingMode } from "@/lib/content-ops/writing-mode";
+import { policyKnowledgePrompt } from "@/lib/content-ops/policy-knowledge";
+import { runConsistencyCheck } from "@/lib/content-ops/consistency-run";
+import type { ConsistencyRecord } from "@/lib/content-ops/consistency-check";
+import { loadColumnKeywords } from "./column-keywords";
+import {
+  columnIntentPlanningRules, columnWritingFrom, columnWritingIssues, columnWritingPrompt, keepsQuotes,
+} from "./column-writing";
 import type { ColumnFaq, ColumnKind, ColumnSource, ColumnStatus } from "./types";
 import {
+  COLUMN_INTENT_PLAN_SCHEMA,
   COLUMN_TOPIC_PLAN_SCHEMA,
   columnTopicPlanningRules,
   parseColumnTopicPlans,
@@ -45,6 +55,8 @@ const STYLE_REPAIR_ATTEMPTS = 2;
  * 모자라 통째로 끊깁니다. 못 정하면 예전 방식으로 넘어가므로 짧아도 안전합니다.
  */
 const TOPIC_PLAN_TIMEOUT_MS = 60_000;
+/** 마감을 받지 않았을 때 한 편에 쓰는 시간. 함수 상한(300초)보다 짧게 잡아 저장할 시간을 남깁니다. */
+const COLUMN_RUN_MS = 270_000;
 const OFFICIAL_FEEDS = [
   { url: "https://mss.go.kr/rss/smba/board/310.do", publisher: "중소벤처기업부", label: "사업공고" },
   { url: "https://mss.go.kr/rss/smba/board/86.do", publisher: "중소벤처기업부", label: "보도자료" },
@@ -177,6 +189,8 @@ function safeSlug(value: string) {
 }
 
 function faqHtml(faqs: ColumnFaq[]) {
+  // 새 기준에서는 FAQ 가 없을 수 있습니다. 제목만 남은 빈 칸을 내보내지 않습니다.
+  if (!faqs.length) return "";
   return `<section class="column-faq"><h2>자주 묻는 질문</h2>${faqs
     .map((faq) => `<h3><strong>${escapeHtml(faq.question)}</strong></h3><p>${escapeHtml(faq.answer)}</p>`)
     .join("")}</section>`;
@@ -208,21 +222,25 @@ async function planColumnTopic({
   recentPosts,
   feedTitles,
   topicHint,
+  intentRules,
 }: {
   recentPosts: Parameters<typeof recentColumnSummary>[0];
   feedTitles: string[];
   topicHint?: string | null;
+  /** 새 글쓰기 기준이면 찾는 사람의 질문까지 함께 정합니다. */
+  intentRules?: string;
 }): Promise<ColumnTopicPlan | null> {
   const families = underusedFamilies(recentPosts, 6);
   const recent = recentColumnSummary(recentPosts, 30);
-  const prompt = columnTopicPlanningRules({ families, recent, feedTitles, topicHint });
+  const prompt = columnTopicPlanningRules({ families, recent, feedTitles, topicHint, intentRules });
   try {
     const { text } = await generateGeminiText({
       parts: [{ text: prompt }],
       generationConfig: {
         responseMimeType: "application/json",
-        responseSchema: COLUMN_TOPIC_PLAN_SCHEMA,
-        maxOutputTokens: AI_OUTPUT_LIMITS.topicPlan,
+        responseSchema: intentRules ? COLUMN_INTENT_PLAN_SCHEMA : COLUMN_TOPIC_PLAN_SCHEMA,
+        // 정할 것이 늘어난 만큼 자리를 더 줍니다. 모자라면 JSON 이 잘려 주제를 통째로 잃습니다.
+        maxOutputTokens: AI_OUTPUT_LIMITS.topicPlan * (intentRules ? 2 : 1),
       },
       timeoutMs: TOPIC_PLAN_TIMEOUT_MS,
     });
@@ -254,13 +272,16 @@ export async function generateColumn(input: {
   createdBy: string;
   /** 어느 회차로 만든 글인지 기록에 남깁니다. 밀린 회차를 세는 데 씁니다. */
   scheduleKey?: string;
+  /** 이 시각까지만 씁니다(Date.now() 기준). 모자라면 앞뒤 확인을 건너뛰고 그렇게 적어 둡니다. */
+  deadlineAt?: number;
 }) {
+  const deadlineAt = input.deadlineAt || Date.now() + COLUMN_RUN_MS;
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY가 설정되지 않았습니다.");
 
   const admin = createAdminClient();
   const feedTally: FeedTally[] = [];
-  const [{ data: knowledge }, feedSources, supplied, { data: recentPosts }] = await Promise.all([
+  const [{ data: knowledge }, feedSources, supplied, { data: recentPosts }, { mode }] = await Promise.all([
     // 승인 자료를 넉넉히 읽고, 어떤 열두 개를 쓸지는 아래에서 돌아가며 고릅니다.
     admin.from("column_expert_knowledge").select("*").eq("approved", true)
       .order("created_at", { ascending: false }).limit(KNOWLEDGE_POOL_LIMIT),
@@ -270,6 +291,8 @@ export async function generateColumn(input: {
     admin.from("column_posts")
       .select("title, category, tags, created_at, generation_metadata")
       .order("created_at", { ascending: false }).limit(40),
+    // 블로그와 같은 스위치를 봅니다. 「예전 기준으로 되돌리기」를 누르면 칼럼도 함께 돌아갑니다.
+    loadWritingMode(),
   ]);
   const writingKnowledge = selectRotatingKnowledge(knowledge || [], KNOWLEDGE_PER_COLUMN).map((item) => ({
     ...item,
@@ -294,9 +317,15 @@ export async function generateColumn(input: {
     recentPosts: recentPosts || [],
     feedTitles: baseCandidates.map((source) => source.title),
     topicHint: input.topicHint || null,
+    // 검색어 표를 못 읽어도 글은 씁니다. 그때는 AI 가 검색어를 직접 고릅니다.
+    intentRules: mode === "new"
+      ? columnIntentPlanningRules(await loadColumnKeywords().catch(() => []))
+      : undefined,
   });
+  const writing = mode === "new" ? columnWritingFrom(topicPlan) : null;
   const plannedTopic = topicPlan
     ? `${topicPlan.primaryTopic} — ${topicPlan.angle} (독자: ${topicPlan.audience})`
+      + (writing?.intent ? ` / 답할 질문: ${writing.intent.question} / 꼭 답할 것: ${writing.intent.mustAnswer.join(", ")}` : "")
     : null;
 
   const research = await researchOfficialFacts({
@@ -346,6 +375,9 @@ export async function generateColumn(input: {
   // 지난 칼럼을 중복 판정에 쓸 모양으로 미리 바꿔 둡니다.
   const recentFingerprints = comparableColumns(recentPosts || [], 30);
 
+  // 소식지 자료. 이 검색어를 직접 다룬 것만 옵니다. 못 읽어도 글은 씁니다.
+  const policy = writing ? await policyKnowledgePrompt(writing).catch(() => "") : "";
+
   const drawDiagrams = diagramsEnabled();
   /*
    * 도식을 그리게 하는 말.
@@ -387,12 +419,12 @@ export async function generateColumn(input: {
 대표는 기획 전문가다. 기획은 전략·서비스·콘텐츠·문서·시각화 기획을 아우르는 독립 핵심 분야다.
 
 [콘텐츠 매뉴얼]
-${FRIENDLY_EDITORIAL_STYLE_RULES}
+${writing ? NEW_EDITORIAL_STYLE_RULES : FRIENDLY_EDITORIAL_STYLE_RULES}
 - 유형은 informational(공식 정보 중심), hybrid(공식 정보+울림 관점), authority(인터뷰·사례 중심) 중 하나다.
 - 한 명의 독자, 실제 검색어, 핵심 메시지 한 문장을 먼저 정한다.
-- 내부 흐름은 공감 도입 → 흔한 실수 → 울림의 관점 → 사례·증거 → 실행 방법 → 부담 없는 CTA다.
+${writing ? "" : `- 내부 흐름은 공감 도입 → 흔한 실수 → 울림의 관점 → 사례·증거 → 실행 방법 → 부담 없는 CTA다.
 - 위 내부 칸 이름과 번호를 소제목으로 노출하지 말고 자연스러운 H2/H3로 바꾼다.
-- 쉬운 말로 쓰되 전문적 알맹이는 유지한다.
+`}- 쉬운 말로 쓰되 전문적 알맹이는 유지한다.
 - 사실·금액·기한은 아래 출처에서만 사용한다. 선정, 대출, 지원 결과를 보장하지 않는다.
 - 출처에는 정부·공공기관 자료와 언론 기사가 함께 들어 있다. 둘 다 근거로 쓸 수 있다.
   다만 금액·마감일·자격 요건은 같은 내용을 담은 공고 원문이 있으면 원문 쪽을 먼저 쓴다.
@@ -400,11 +432,9 @@ ${FRIENDLY_EDITORIAL_STYLE_RULES}
 - 제도명, 금액, 기간, 대상, 자격, 지원 조건, 통계, 법령, 기술 기준은 각각 별도의 주장으로 보고 아래 개별 조사 결과와 대조한다.
 - [공식 확인 완료] 사실만 사용하고, [공식자료 미확인 · 본문 제외] 항목은 '확인 필요'라고 독자나 대표에게 넘기지 말고 본문에서 제외한다.
 - [외부 조사 불가 · 대표 확인 필요] 항목은 공개 동의가 확인된 승인 원천자료가 아니면 본문에 쓰지 않는다.
-- FAQ는 정확히 3~4개, 질문은 실제 기업 고객의 말로 쓴다.
-- 불필요한 비유와 수식어를 빼고 결론부터 쓴다. 한 문장에는 한 가지 판단이나 행동만 담고, 100자를 넘기기 전에 나눈다.
+${writing ? "" : "- FAQ는 정확히 3~4개, 질문은 실제 기업 고객의 말로 쓴다.\n"}- 불필요한 비유와 수식어를 빼고 결론부터 쓴다. 한 문장에는 한 가지 판단이나 행동만 담고, 100자를 넘기기 전에 나눈다.
 - FAQ 답변은 결론부터 1~2문장으로 쓰고 공백 제외 180자를 넘기지 않는다.
-- 목표는 한글 가시문자 3,500자 이상이다. 불필요한 반복으로 늘리지 않는다.
-- HTML은 h2,h3,p,ul,ol,li,strong,blockquote,a 와 표(table,thead,tbody,tr,th,td) 태그만 사용한다.${drawDiagrams ? " 도식 태그는 아래 도식 규칙에 적힌 것만 예외로 허용한다." : ""}
+${writing ? "" : "- 목표는 한글 가시문자 3,500자 이상이다. 불필요한 반복으로 늘리지 않는다.\n"}- HTML은 h2,h3,p,ul,ol,li,strong,blockquote,a 와 표(table,thead,tbody,tr,th,td) 태그만 사용한다.${drawDiagrams ? " 도식 태그는 아래 도식 규칙에 적힌 것만 예외로 허용한다." : ""}
 - 표는 글로 풀면 오히려 읽기 힘든 곳에만 쓴다. 두 제도를 항목별로 견주거나,
   연도·금액·대상 같은 값이 여럿 나란히 놓일 때가 그런 자리다.
   줄글로 충분한 내용을 표로 바꾸지 않는다. 한 편에 많아야 두 개까지 쓴다.
@@ -423,6 +453,8 @@ ${FRIENDLY_EDITORIAL_STYLE_RULES}
 - 전문성은 어려운 용어가 아니라 '무엇을 먼저 보는지 → 무엇을 버리는지 → 왜 그렇게 판단하는지 → 실제로 어떻게 적용하는지'가 드러나게 한다.
 - 가능하면 각 핵심 구간에 대표의 판단 → 그 이유 → 실제 사례 → 공식 근거 → 독자가 적용할 기준이 이어지게 한다.
 - 제목과 H2/H3는 실제 고객이 검색할 쉬운 말로 쓰고, 객관적 근거 → 울림의 해석 → 실행 방법이 이어지게 한다.
+${writing ? columnWritingPrompt(writing) : ""}
+${policy}
 
 [주제]
 ${(topicPlan ? `주제군: ${topicPlan.topicFamily}
@@ -608,7 +640,8 @@ JSON만 반환:
     cleanBody(generated);
     let initialCharCount = proseCharCount(generated.bodyHtml);
     // 여기서 걸리면 글 전체를 한 번 더 생성하므로 비용이 두 배가 됩니다.
-    if (initialCharCount < COLUMN_MIN_BODY_CHARS) {
+    // 새 기준은 분량 목표가 없어 늘려 쓰지 않습니다.
+    if (!writing && initialCharCount < COLUMN_MIN_BODY_CHARS) {
       generated = await requestGemini(`
 다음 JSON은 최소 분량에 미달한 한국어 비즈니스 칼럼 초안입니다.
 군더더기, 반복, 출처에 없는 사실을 추가하지 말고 한국어 가시 문자 3,500~4,000자로 다시 작성하세요.
@@ -670,10 +703,17 @@ ${JSON.stringify(generated)}
       const chars = proseCharCount(draft.bodyHtml);
       const headings = (draft.bodyHtml.match(/<h2[\s>]/gi) || []).length;
       const quotes = (draft.bodyHtml.match(/<blockquote[\s>]/gi) || []).length;
-      if (chars < COLUMN_MIN_BODY_CHARS) found.push(`본문이 짧습니다(${chars}자).`);
-      if (headings < 3) found.push("H2가 3개 미만입니다.");
-      if (draft.faqs.length < 3 || draft.faqs.length > 4) found.push("FAQ는 3~4개여야 합니다.");
-      const styleIssues = friendlyStyleIssues(proseOf(draft.bodyHtml), draft.faqs);
+      const relaxed = writing
+        ? columnWritingIssues({ chars, proseHtml: proseOf(draft.bodyHtml), faqs: draft.faqs })
+        : null;
+      if (relaxed) {
+        found.push(...relaxed.structureIssues);
+      } else {
+        if (chars < COLUMN_MIN_BODY_CHARS) found.push(`본문이 짧습니다(${chars}자).`);
+        if (headings < 3) found.push("H2가 3개 미만입니다.");
+        if (draft.faqs.length < 3 || draft.faqs.length > 4) found.push("FAQ는 3~4개여야 합니다.");
+      }
+      const styleIssues = relaxed ? relaxed.styleIssues : friendlyStyleIssues(proseOf(draft.bodyHtml), draft.faqs);
       found.push(...styleIssues);
       if (sources.length < 2) {
         /*
@@ -834,6 +874,43 @@ ${JSON.stringify(generated.faqs)}
       checked = repairedCheck;
     }
 
+    /*
+     * 다 쓴 글의 앞뒤를 한 번 더 봅니다. 블로그와 같은 확인입니다.
+     *
+     * 고친 문장 때문에 새 문제가 생기거나 대표의 인용문이 바뀌면 그 문장은 두고,
+     * 검토 화면에 「직접 고쳐 주세요」로 남깁니다. 이 단계 때문에 보류하지는 않습니다.
+     */
+    let consistencyCheck: ConsistencyRecord | null = null;
+    if (writing) {
+      const base: Generated = generated;
+      const applied = (draft: { title: string; summary: string; bodyHtml: string; faq: ColumnFaq[] }): Generated => ({
+        ...base,
+        excerpt: draft.summary,
+        bodyHtml: sanitizeGeneratedHtml(draft.bodyHtml),
+        faqs: draft.faq.map((item) => ({ ...item, answer: sanitizeInlineHtml(item.answer) })),
+      });
+      const known = new Set(checked.issues);
+      const usedIds = new Set(checked.usedKnowledgeIds);
+      const reviewed = await runConsistencyCheck({
+        draft: { title: base.title, summary: base.excerpt, bodyHtml: base.bodyHtml, faq: base.faqs },
+        keyword: writing.keyword,
+        intent: writing.intent,
+        facts: [
+          research.dossier,
+          policy,
+          JSON.stringify(writingKnowledge.filter((item) => usedIds.has(item.id))),
+        ].filter(Boolean).join("\n\n"),
+        deadlineAt,
+        accept: (draft) => keepsQuotes(base.bodyHtml, draft.bodyHtml)
+          && inspect(applied(draft)).issues.every((issue) => known.has(issue)),
+      });
+      consistencyCheck = reviewed.record;
+      if (reviewed.record.fixed.length) {
+        generated = applied(reviewed.draft);
+        checked = inspect(generated);
+      }
+    }
+
     const usedSources = checked.usedSources;
     const usedKnowledgeIds = checked.usedKnowledgeIds;
     const issues = checked.issues;
@@ -919,6 +996,8 @@ ${JSON.stringify(generated.faqs)}
          * 고릅니다. 안 남기면 매번 처음부터 짐작해야 하고, 짐작은 틀립니다.
          */
         ...(topicPlan ? { topicPlan } : {}),
+        ...(writing ? { writing } : {}),
+        ...(consistencyCheck ? { consistencyCheck } : {}),
         feedTally,
         /*
          * 도식을 그리라고 시켰는지 남깁니다.

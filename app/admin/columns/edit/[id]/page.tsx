@@ -4,11 +4,16 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Save } from "lucide-react";
+import { ConsistencyPanel } from "@/components/admin/ConsistencyPanel";
 import ColumnCategorySelect from "@/components/admin/ColumnCategorySelect";
 import VisualHtmlEditor from "@/components/admin/VisualHtmlEditor";
 import { useAuth } from "@/hooks/useAuth";
 import { useAccess } from "@/hooks/useAccess";
 import type { ColumnKind, ColumnPost } from "@/lib/columns/types";
+import type { ColumnWriting } from "@/lib/columns/column-writing";
+import type { ConsistencyRecord } from "@/lib/content-ops/consistency-check";
+
+type Review = { writing?: ColumnWriting; consistencyCheck?: ConsistencyRecord };
 
 type FormState = {
   title: string;
@@ -34,6 +39,7 @@ export default function EditColumnPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const [form, setForm] = useState<FormState>(EMPTY);
+  const [review, setReview] = useState<Review>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const isAdmin = access.admin;
@@ -45,18 +51,21 @@ export default function EditColumnPage() {
           if (!response.ok) throw new Error("칼럼을 불러오지 못했습니다.");
           return response.json() as Promise<ColumnPost>;
         })
-        .then((post) => setForm({
-          title: post.title,
-          slug: post.slug,
-          excerpt: post.excerpt || "",
-          content: post.content,
-          tags: post.tags.join(", "),
-          category: post.category || "",
-          content_kind: post.content_kind,
-          audience: post.audience || "",
-          core_message: post.core_message || "",
-          published: post.published,
-        }))
+        .then((post) => {
+          setReview((post.generation_metadata || {}) as Review);
+          setForm({
+            title: post.title,
+            slug: post.slug,
+            excerpt: post.excerpt || "",
+            content: post.content,
+            tags: post.tags.join(", "),
+            category: post.category || "",
+            content_kind: post.content_kind,
+            audience: post.audience || "",
+            core_message: post.core_message || "",
+            published: post.published,
+          });
+        })
         .catch(() => router.push("/admin/columns"))
         .finally(() => setLoading(false));
     }
@@ -86,6 +95,15 @@ export default function EditColumnPage() {
     <Shell>
       <Link href="/admin/columns" className="text-sm text-[var(--muted)]">← 칼럼 관리</Link>
       <h1 className="mt-5 text-3xl font-bold">칼럼 검토 및 수정</h1>
+      {review.writing?.intent && (
+        <p className="mt-4 text-sm leading-6 text-[var(--muted)]">
+          이 글이 답하는 질문: {review.writing.intent.question}
+          {review.writing.keyword ? ` (검색어: ${review.writing.keyword})` : ""}
+        </p>
+      )}
+      {review.consistencyCheck && (
+        <ConsistencyPanel record={review.consistencyCheck} generated={{ bodyHtml: form.content }} />
+      )}
       <form onSubmit={save} className="mt-8 space-y-6">
         <Field label="제목"><input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="input" /></Field>
         <Field label="URL 슬러그"><div className="flex items-center"><span className="mr-2 text-sm text-[var(--muted)]">/columns/</span><input required value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} className="input" /></div></Field>

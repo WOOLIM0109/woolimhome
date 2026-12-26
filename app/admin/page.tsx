@@ -42,7 +42,7 @@ export default function AdminDashboardPage() {
           eyebrow="Website"
           title="홈페이지 칼럼"
           description="공식자료와 울림 노하우를 결합한 심층 칼럼"
-          metrics={[{ label: "기본 분량", value: "3,500자" }, { label: "발행 흐름", value: "화·목·격주 토" }]}
+          metrics={[{ label: "글 쓰는 기준", value: "찾는 사람의 질문" }, { label: "발행 흐름", value: "화·목·격주 토" }]}
         />
         <ChannelCard
           href="/admin/naver-consulting"

@@ -1,0 +1,140 @@
+// 테스트가 이 파일을 그대로 실행합니다. @/ 별칭 대신 상대 경로를 씁니다.
+import { WRITING_RULES, WRITING_VERSION } from "../content-ops/category-writing.ts";
+import {
+  sanitizeSearchIntent,
+  searchIntentWritingPrompt,
+  type SearchIntent,
+} from "../content-ops/search-intent.ts";
+import { friendlyStyleIssues } from "../content-ops/editorial-style.ts";
+import type { ColumnTopicPlan } from "./topic-plan.ts";
+
+/**
+ * 칼럼에 쓰는 새 글쓰기 기준 (2026-12-27).
+ *
+ * 블로그는 12월 22일에 바꿨는데 칼럼은 예전 틀(3,500자, 소제목 3개, FAQ 3~4개)이
+ * 남아 있었습니다. 이제 칼럼도 찾는 사람의 질문을 먼저 정하고 그 답으로 씁니다.
+ *
+ * 대표의 말을 살리는 규칙(인용문, 승인 원천자료), 표, 도식은 칼럼만의 것이라 그대로 둡니다.
+ * 켜고 끄는 것은 블로그와 같은 스위치를 따릅니다(content_writing_settings).
+ */
+export type ColumnWriting = {
+  version: typeof WRITING_VERSION;
+  name: string;
+  order: string[];
+  keyword: string | null;
+  /** 주제를 정하지 못한 날은 null. 글 순서만으로 씁니다. */
+  intent: SearchIntent | null;
+};
+
+type Order = { name: string; order: string[] };
+
+const MANAGEMENT: Order = {
+  name: "경영 판단",
+  order: ["질문에 대한 답", "흔히 잘못 판단하는 곳", "판단 기준", "바로 해 볼 일"],
+};
+
+/** 블로그와 겹치는 주제군은 블로그 순서를 그대로 씁니다. 여기 없는 주제군은 「경영 판단」입니다. */
+const ORDER_BY_FAMILY: Record<string, Order> = {
+  "정부지원사업·R&D": WRITING_RULES.grant,
+  "사업계획서·IR": WRITING_RULES.grant,
+  "정책자금·융자·투자유치": WRITING_RULES.fund,
+  "기업인증·제품인증·해외인증": WRITING_RULES.cert,
+  "조달·입찰·공공시장": {
+    name: "조달·입찰",
+    order: ["참여할 수 있는지", "등록과 준비 순서", "자주 막히는 곳", "제출 전 체크리스트"],
+  },
+  "창업·법인설립": {
+    name: "창업·법인설립",
+    order: ["질문에 대한 답", "상황별로 고를 것", "준비 순서와 서류", "자주 하는 실수"],
+  },
+  "컨설팅 사례·대표자 인터뷰": {
+    name: "사례",
+    order: ["어떤 상황이었는지", "무엇을 먼저 봤는지", "어떻게 풀었는지", "우리 회사에 적용할 기준"],
+  },
+};
+
+/** 이보다 짧으면 글이 끊겼거나 비어 온 것으로 봅니다. 분량 목표가 아닙니다. */
+export const COLUMN_BROKEN_BODY_CHARS = 800;
+
+export function columnWritingFrom(plan: ColumnTopicPlan | null): ColumnWriting {
+  const { name, order } = ORDER_BY_FAMILY[plan?.topicFamily || ""] || MANAGEMENT;
+  return {
+    version: WRITING_VERSION,
+    name,
+    order: [...order],
+    keyword: (typeof plan?.searchKeyword === "string" && plan.searchKeyword.trim().slice(0, 60)) || null,
+    intent: plan ? sanitizeSearchIntent({
+      searcher: plan.audience,
+      question: plan.question,
+      mustAnswer: plan.mustAnswer,
+      skip: plan.skip,
+      gap: plan.angle,
+      titleIdea: plan.workingTitle,
+    }, { source: "ai", updatedBy: null }) : null,
+  };
+}
+
+type KeywordRow = { keyword: string; monthlySearch: number };
+
+/** 주제를 고를 때 새로 정할 것. 검색어, 질문, 꼭 답할 것을 글보다 먼저 정합니다. */
+export function columnIntentPlanningRules(keywords: KeywordRow[]) {
+  return `
+[찾는 사람 먼저 — 후보마다 함께 정한다]
+- searchKeyword: 이 글을 찾을 사람이 검색창에 칠 말 하나. 띄어쓰기 없이 적는다.
+  아래 표에 주제와 맞는 말이 있으면 그 말을 쓴다. 맞는 말이 없으면 사람들이 실제로 치는 짧은 말을 쓴다.
+  표에 맞추려고 주제를 바꾸지 않는다.
+- question: 그 사람이 정말 묻고 싶은 것 한 문장. 묻는 사람의 말투로 쓴다.
+- mustAnswer: 글이 꼭 답해야 할 것 3~4개.
+- skip: 그 사람에게 필요 없는 곁가지 0~2개.
+- workingTitle 은 검색어를 앞쪽에 두고 맞춤법대로 띄어 쓴다.
+- 금액·날짜 같은 사실은 여기서 정하지 않는다.
+
+[검색어 표 — 월 검색량. 이번 달 블로그가 쓰는 말은 뺐다]
+${keywords.length ? keywords.map((item) => `${item.keyword} ${item.monthlySearch}`).join(", ") : "없음"}`;
+}
+
+/** 본문을 쓸 때 붙이는 새 기준. 예전 분량·형식 조건을 대신합니다. */
+export function columnWritingPrompt(writing: ColumnWriting) {
+  return `${writing.intent ? searchIntentWritingPrompt(writing.intent) : ""}
+
+[새 글쓰기 기준 — 「${writing.name}」 순서로 쓴다]
+${writing.keyword
+    ? `- 검색어 「${writing.keyword}」를 제목 앞쪽에 넣는다. 띄어쓰기는 맞춤법대로 살린다(예: 사업계획서작성법 → 사업계획서 작성법).`
+    : "- 사람들이 실제로 검색하는 말을 제목 앞쪽에 넣는다."}
+- 첫 문단 두세 문장 안에 질문에 대한 답을 먼저 쓴다. 배경 설명으로 시작하지 않는다.
+- 글은 아래 순서를 따른다. 각 단계는 h2 소제목 하나다. 소제목 문구는 독자의 말로 바꿔 쓴다.
+${writing.order.map((step, index) => `  ${index + 1}. ${step}`).join("\n")}
+- 분량은 위 순서를 다 채우면 끝이다. 글자 수를 채우려고 같은 말을 되풀이하지 않는다.
+- 실제 사례가 없으면 지어내지 않는다. 예를 들 때는 「이해를 돕기 위한 예시」라고 밝힌다.
+- FAQ는 본문에서 다루지 못한, 사람들이 실제로 묻는 질문이 있을 때만 0~3개 쓴다. 질문은 실제 기업 고객의 말로 쓴다.
+- FAQ 답은 본문과 같은 사업의 조건으로 쓴다. 이름이 비슷한 다른 사업의 자격·금액·시기를 섞지 않는다.
+- 통합공고에 없거나 끝난 사업을 신청할 길처럼 안내하지 않는다.
+- 납세증명서처럼 유효기간이 짧은 서류는 미리 떼라고 하지 않는다. 접수 직전에 발급하라고 쓴다.
+- 금액이 정해지지 않은 울림 서비스 가격은 숫자로 쓰지 않는다.
+- 글 끝에 상담 안내나 회사 소개를 쓰지 않는다. 화면 아래에 상담 안내가 따로 있다.`;
+}
+
+/** 새 기준 글의 검사. 분량·소제목·볼드의 최소 기준은 없고, 많은 쪽과 끊긴 글만 봅니다. */
+export function columnWritingIssues(input: {
+  chars: number;
+  proseHtml: string;
+  faqs: { question: string; answer: string }[];
+}) {
+  const styleIssues = friendlyStyleIssues(input.proseHtml, input.faqs, { minimumEmphasis: false });
+  if (input.faqs.length > 4) styleIssues.push("FAQ는 4개 이하로 줄여 주세요.");
+  return {
+    structureIssues: input.chars < COLUMN_BROKEN_BODY_CHARS
+      ? [`본문이 끊긴 것 같습니다(${input.chars}자).`]
+      : [],
+    styleIssues,
+  };
+}
+
+function quotesOf(html: string) {
+  return (html.match(/<blockquote[\s>][\s\S]*?<\/blockquote>/gi) || []).join("\n");
+}
+
+/** 앞뒤 확인이 대표의 말(인용문)을 바꾸지 못하게 합니다. 바꾸려 하면 사람에게 넘깁니다. */
+export function keepsQuotes(before: string, after: string) {
+  return quotesOf(before) === quotesOf(after);
+}

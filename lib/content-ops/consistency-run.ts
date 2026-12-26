@@ -1,0 +1,55 @@
+import { AI_OUTPUT_LIMITS } from "@/lib/ai-budget";
+import { generateGeminiText } from "@/lib/gemini/client";
+import {
+  applyConsistencyFixes, CONSISTENCY_SCHEMA, consistencyPrompt, consistencyTimeout, readConsistencyText, skippedConsistency,
+  type ConsistencyRecord,
+} from "./consistency-check";
+
+type Input = Parameters<typeof consistencyPrompt>[0];
+
+/**
+ * 다 쓴 글의 앞뒤를 한 번 더 봅니다. 블로그와 칼럼이 함께 씁니다.
+ *
+ * 실패해도 던지지 않습니다. 이미 요금을 내고 쓴 글을 확인 때문에 잃으면 안 됩니다.
+ * 못 봤으면 못 봤다고 남겨, 검토하는 사람이 직접 보게 합니다.
+ */
+export async function runConsistencyCheck<T extends Input["draft"]>(input: Omit<Input, "draft" | "today"> & {
+  draft: T;
+  deadlineAt: number;
+  /** 고친 글을 받아들일지. 전에 없던 문제가 생기면 그 문장은 사람에게 넘깁니다. */
+  accept: (draft: T) => boolean;
+}): Promise<{ draft: T; record: ConsistencyRecord }> {
+  const { draft: original, facts, accept } = input;
+  const timeoutMs = consistencyTimeout(input.deadlineAt);
+  if (!timeoutMs) return { draft: original, record: skippedConsistency("글을 쓰는 데 시간이 다 되어 확인하지 못했습니다.") };
+  try {
+    const { text: raw, finishReason } = await generateGeminiText({
+      parts: [{
+        text: consistencyPrompt({
+          draft: original,
+          keyword: input.keyword,
+          intent: input.intent,
+          facts,
+          today: new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }),
+        }),
+      }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema: CONSISTENCY_SCHEMA,
+        maxOutputTokens: AI_OUTPUT_LIMITS.consistencyCheck,
+        temperature: 0.2,
+      },
+      timeoutMs,
+      attempts: 1,
+    });
+    const findings = readConsistencyText(raw);
+    if (!findings) {
+      console.error(`[앞뒤 확인] 답을 읽지 못함: ${finishReason || "끝난 까닭 없음"}, ${raw.length}자, 첫 글자 ${raw.slice(0, 1)}`);
+      return { draft: original, record: skippedConsistency("확인 결과를 읽지 못했습니다.") };
+    }
+    const { draft, fixed, open } = applyConsistencyFixes(original, findings, facts, accept);
+    return { draft, record: { status: "checked", checkedAt: new Date().toISOString(), fixed, open } };
+  } catch {
+    return { draft: original, record: skippedConsistency("AI가 답하지 않아 확인하지 못했습니다.") };
+  }
+}

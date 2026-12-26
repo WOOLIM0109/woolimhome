@@ -16,10 +16,8 @@ import {
 import { PORTFOLIO_WRITING_RULES } from "./portfolio-rules";
 import { FRIENDLY_EDITORIAL_STYLE_RULES, NEW_EDITORIAL_STYLE_RULES as NEW_STYLE_RULES } from "./editorial-style";
 import { editorialPublicationIssues } from "./editorial-policy";
-import {
-  applyConsistencyFixes, CONSISTENCY_SCHEMA, consistencyPrompt, consistencyTimeout, readConsistencyText, skippedConsistency,
-  type ConsistencyRecord,
-} from "./consistency-check";
+import type { ConsistencyRecord } from "./consistency-check";
+import { runConsistencyCheck } from "./consistency-run";
 import { insertSentenceBreaks } from "./sentence-breaks-html";
 import type { EditorialSlot } from "./types";
 import {
@@ -512,12 +510,7 @@ async function requestGeneratedContent({
   throw new Error(`AI 응답 형식을 두 번 복구하지 못했습니다: ${detail}`);
 }
 
-/**
- * 다 쓴 글의 앞뒤를 한 번 더 봅니다.
- *
- * 실패해도 던지지 않습니다. 이미 요금을 내고 쓴 글을 확인 때문에 잃으면 안 됩니다.
- * 못 봤으면 못 봤다고 남겨, 검토하는 사람이 직접 보게 합니다.
- */
+/** 다 쓴 글의 앞뒤를 한 번 더 봅니다. AI 를 부르고 기록하는 일은 consistency-run 이 합니다. */
 async function checkConsistency(input: {
   slot: EditorialSlot;
   generated: GeneratedContent;
@@ -526,50 +519,22 @@ async function checkConsistency(input: {
   deadlineAt: number;
 }): Promise<{ generated: GeneratedContent; record: ConsistencyRecord }> {
   const { slot, generated, writing, facts } = input;
-  const timeoutMs = consistencyTimeout(input.deadlineAt);
-  if (!timeoutMs) return { generated, record: skippedConsistency("글을 쓰는 데 시간이 다 되어 확인하지 못했습니다.") };
-  try {
-    const { text: raw, finishReason } = await generateGeminiText({
-      parts: [{
-        text: consistencyPrompt({
-          draft: generated,
-          keyword: writing?.keyword,
-          intent: writing?.intent,
-          facts,
-          today: new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }),
-        }),
-      }],
-      generationConfig: {
-        responseMimeType: "application/json",
-        responseSchema: CONSISTENCY_SCHEMA,
-        maxOutputTokens: AI_OUTPUT_LIMITS.consistencyCheck,
-        temperature: 0.2,
-      },
-      timeoutMs,
-      attempts: 1,
-    });
-    const findings = readConsistencyText(raw);
-    if (!findings) {
-      console.error(`[앞뒤 확인] 답을 읽지 못함: ${finishReason || "끝난 까닭 없음"}, ${raw.length}자, 첫 글자 ${raw.slice(0, 1)}`);
-      return { generated, record: skippedConsistency("확인 결과를 읽지 못했습니다.") };
-    }
-    // 고친 문장 때문에 전에 없던 문체 문제가 생기면 그 문장은 두고 사람에게 넘깁니다.
-    const tidy = (draft: GeneratedContent): GeneratedContent => ({
-      ...draft,
-      bodyHtml: insertSentenceBreaks(sanitizeGeneratedHtml(draft.bodyHtml)),
-      faq: draft.faq.map((item) => ({ ...item, answer: sanitizeInlineHtml(item.answer) })),
-    });
-    const before = new Set(editorialPublicationIssues(slot.format, generated));
-    const { draft, fixed, open } = applyConsistencyFixes(generated, findings, facts, (next) => (
-      editorialPublicationIssues(slot.format, tidy(next)).every((issue) => before.has(issue))
-    ));
-    return {
-      generated: fixed.length ? tidy(draft) : generated,
-      record: { status: "checked", checkedAt: new Date().toISOString(), fixed, open },
-    };
-  } catch {
-    return { generated, record: skippedConsistency("AI가 답하지 않아 확인하지 못했습니다.") };
-  }
+  // 고친 문장 때문에 전에 없던 문체 문제가 생기면 그 문장은 두고 사람에게 넘깁니다.
+  const tidy = (draft: GeneratedContent): GeneratedContent => ({
+    ...draft,
+    bodyHtml: insertSentenceBreaks(sanitizeGeneratedHtml(draft.bodyHtml)),
+    faq: draft.faq.map((item) => ({ ...item, answer: sanitizeInlineHtml(item.answer) })),
+  });
+  const before = new Set(editorialPublicationIssues(slot.format, generated));
+  const { draft, record } = await runConsistencyCheck({
+    draft: generated,
+    keyword: writing?.keyword,
+    intent: writing?.intent,
+    facts,
+    deadlineAt: input.deadlineAt,
+    accept: (next) => editorialPublicationIssues(slot.format, tidy(next)).every((issue) => before.has(issue)),
+  });
+  return { generated: record.fixed.length ? tidy(draft) : generated, record };
 }
 
 export async function generateContentWorkItem(
