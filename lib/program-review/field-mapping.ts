@@ -15,6 +15,7 @@ import tree from "./field-tree.json" with { type: "json" };
  * - 회사의 '확실히 아닌 분야'(item_not_fields)는 **산업 잎** 단위로만 둔다 (뿌리째 막지 않는다).
  * - 뿌리 코드는 넓은 말로 **직접** 붙은 경우에만 남긴다.
  * - 트리에 없는 코드, 칸에 허락되지 않은 가지의 코드는 버린다. 버린 수는 세어 둔다.
+ * - 틀림이 확실한 짝(tree.json `hard_drops`)은 AI 답과 상관없이 코드가 떼어 낸다 (12-27).
  */
 
 export const FIELD_TREE_VERSION: string = tree.version;
@@ -78,6 +79,27 @@ const ALLOWED: Record<FieldSource, { support: boolean; industryRoots: boolean; s
   // '확실히 아닌 분야' 는 산업 잎 단위로만 적는다 (12-22 결정). 뿌리째 막으면 엉뚱한 공고까지 걸러진다.
   item_not_fields: { support: false, industryRoots: false, supportRoots: false },
 };
+
+type HardDrop = { when_any: string[]; unless_any: string[]; drop: string[] };
+const HARD_DROPS = (tree.hard_drops as { rules: HardDrop[] }).rules;
+for (const rule of HARD_DROPS) {
+  for (const code of rule.drop) {
+    if (![INDUSTRY_LEAVES, SUPPORT_LEAVES, INDUSTRY_ROOTS, SUPPORT_ROOTS].some((set) => set.has(code))) {
+      throw new Error(`field-tree.json hard_drops 에 트리에 없는 코드: ${code}`);
+    }
+  }
+}
+const squeeze = (text: string) => text.replace(/\s+/g, "");
+
+/**
+ * 문구에 붙으면 안 되는 코드 (tree.json `hard_drops`). `avoid` 는 AI 에게 주는 참고라 무시될 때가 있다
+ * (12-25 '스마트공장 구축' 이 소프트웨어에 붙어 제조사가 제외됨). 띄어쓰기는 무시하고 맞댄다.
+ */
+export function hardDroppedCodes(text: string) {
+  const plain = squeeze(text);
+  const has = (words: string[]) => words.some((word) => plain.includes(squeeze(word)));
+  return new Set(HARD_DROPS.filter((rule) => has(rule.when_any) && !has(rule.unless_any)).flatMap((rule) => rule.drop));
+}
 
 export function fieldLeafIds() { return { industry: [...INDUSTRY_LEAVES], support: [...SUPPORT_LEAVES] }; }
 export function fieldRootIds() { return { industry: [...INDUSTRY_ROOTS], support: [...SUPPORT_ROOTS] }; }
@@ -285,10 +307,12 @@ export function normalizeFieldMappings(parsed: unknown, subjects: readonly Field
     const phrases = subject.phrases.map((phrase, index) => {
       const answer = byRef.get(`${subject.key}#${index}`)!;
       const allowed = ALLOWED[phrase.source];
+      const banned = hardDroppedCodes(phrase.text);
+      // 규칙으로 떼어 낸 코드는 '버린 수' 에 넣지 않는다 — 그 수는 지시문을 의심할 때 쓴다.
       const keep = (list: string[], ok: (code: string) => boolean) => {
         const kept = [...new Set(list.filter(ok))];
         dropped += list.length - list.filter(ok).length;
-        return kept.sort();
+        return kept.filter((code) => !banned.has(code)).sort();
       };
       return {
         text: phrase.text,
