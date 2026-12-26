@@ -11,6 +11,7 @@ import {
   FRIENDLY_EDITORIAL_STYLE_RULES,
   friendlyStyleIssues,
   NEW_EDITORIAL_STYLE_RULES,
+  safeInlineStrongHtml,
   splitPublicationIssues,
 } from "@/lib/content-ops/editorial-style";
 import {
@@ -31,7 +32,7 @@ import { runConsistencyCheck } from "@/lib/content-ops/consistency-run";
 import type { ConsistencyRecord } from "@/lib/content-ops/consistency-check";
 import { loadColumnKeywords } from "./column-keywords";
 import {
-  COLUMN_THIN_BODY_CHARS, columnIntentPlanningRules, columnWritingFrom, columnWritingIssues, columnWritingPrompt, keepsQuotes,
+  COLUMN_THIN_BODY_CHARS, columnDeepeningGuide, columnIntentPlanningRules, columnWritingFrom, columnWritingIssues, columnWritingPrompt, keepsQuotes,
   plansWithKnownKeyword, type ColumnKeyword,
 } from "./column-writing";
 import type { ColumnFaq, ColumnKind, ColumnSource, ColumnStatus } from "./types";
@@ -61,6 +62,10 @@ const TOPIC_PLAN_TIMEOUT_MS = 60_000;
 const COLUMN_RUN_MS = 270_000;
 /** 얕은 글을 다시 쓰는 데 드는 시간(120초)과 앞뒤 확인·저장에 쓸 시간. */
 const DEEPEN_MIN_MS = 165_000;
+/** 사실 재확인에 쓸 시간. 앞뒤 확인(60초)과 저장에 쓸 시간은 남겨 둡니다. */
+const REVIEW_MAX_MS = 90_000;
+const REVIEW_MIN_MS = 35_000;
+const REVIEW_RESERVE_MS = 70_000;
 const OFFICIAL_FEEDS = [
   { url: "https://mss.go.kr/rss/smba/board/310.do", publisher: "중소벤처기업부", label: "사업공고" },
   { url: "https://mss.go.kr/rss/smba/board/86.do", publisher: "중소벤처기업부", label: "보도자료" },
@@ -196,7 +201,7 @@ function faqHtml(faqs: ColumnFaq[]) {
   // 새 기준에서는 FAQ 가 없을 수 있습니다. 제목만 남은 빈 칸을 내보내지 않습니다.
   if (!faqs.length) return "";
   return `<section class="column-faq"><h2>자주 묻는 질문</h2>${faqs
-    .map((faq) => `<h3><strong>${escapeHtml(faq.question)}</strong></h3><p>${escapeHtml(faq.answer)}</p>`)
+    .map((faq) => `<h3><strong>${escapeHtml(faq.question.replace(/<[^>]+>/g, ""))}</strong></h3><p>${safeInlineStrongHtml(faq.answer)}</p>`)
     .join("")}</section>`;
 }
 
@@ -359,7 +364,9 @@ export async function generateColumn(input: {
       })),
     }),
   });
-  const researchCandidates: Candidate[] = research.sources.map((source) => ({
+  // 새 기준은 문서 공유 사이트나 개인 글을 참고자료로 달지 않습니다. 첫 시험 때 scribd 가 달렸습니다.
+  const researchSources = writing ? research.sources.filter((source) => trustedSourceUrl(source.url)) : research.sources;
+  const researchCandidates: Candidate[] = researchSources.map((source) => ({
     title: source.title,
     url: source.url,
     publisher: (() => {
@@ -686,7 +693,8 @@ ${JSON.stringify(generated)}
 
 [다시 쓰기]
 아래 초안은 꼭 답할 것을 한두 문장으로 지나가 얕습니다.
-같은 질문과 순서로 처음부터 다시 쓰되, 꼭 답할 것마다 따라 할 방법과 구체적인 예시를 채우세요.
+같은 질문과 순서로 처음부터 다시 쓰되, 아래 것을 하나씩 따로 풀어 쓰세요.
+${columnDeepeningGuide(writing)}
 같은 말을 되풀이하거나 자료에 없는 숫자·사실을 만들어 늘리지 마세요. 완성된 JSON 하나만 반환하세요.
 
 [초안]
@@ -924,8 +932,28 @@ ${JSON.stringify(generated.faqs)}
      * 검토 화면에 「직접 고쳐 주세요」로 남깁니다. 이 단계 때문에 보류하지는 않습니다.
      */
     let consistencyCheck: ConsistencyRecord | null = null;
+    let factReview: string | null = null;
     if (writing) {
       const base: Generated = generated;
+      /*
+       * 다 쓴 글의 사실을 검색으로 다시 봅니다.
+       *
+       * 2026-12-27 시험 칼럼은 새 법이 시행됐는데 작년 업무편람을 근거로 썼고, 신고 기한을
+       * 취소 기준처럼 적었습니다. 글을 쓴 자료로만 확인하면 이런 것은 맞다고 나옵니다.
+       * 시간이 모자라거나 실패하면 건너뛰고 아래 확인으로 넘어갑니다.
+       */
+      const reviewMs = Math.min(REVIEW_MAX_MS, deadlineAt - Date.now() - REVIEW_RESERVE_MS);
+      if (reviewMs >= REVIEW_MIN_MS) {
+        factReview = await researchOfficialFacts({
+          topic: base.title,
+          sourceContext: [base.title, base.excerpt, visibleText(base.bodyHtml), ...base.faqs.map((faq) => `Q. ${faq.question} A. ${faq.answer}`)].join("\n"),
+          reviewDraft: true,
+          timeoutMs: reviewMs,
+        }).then((result) => result.dossier || null).catch((error) => {
+          console.error("[칼럼 사실 재확인] 건너뜀", error instanceof Error ? error.message : error);
+          return null;
+        });
+      }
       const applied = (draft: { title: string; summary: string; bodyHtml: string; faq: ColumnFaq[] }): Generated => ({
         ...base,
         excerpt: draft.summary,
@@ -939,10 +967,11 @@ ${JSON.stringify(generated.faqs)}
         keyword: writing.keyword,
         intent: writing.intent,
         facts: [
-          research.dossier,
           policy,
           JSON.stringify(checked.usedSources.map((source) => ({ title: source.title, summary: source.summary }))),
           JSON.stringify(writingKnowledge.filter((item) => usedIds.has(item.id))),
+          factReview ? `[다 쓴 글을 다시 조사한 결과 — 아래 처음 조사와 다르면 이것을 따른다. 「글과 다른 내용」에 있는 것은 모두 고친다]\n${factReview}` : "",
+          `[처음 조사]\n${research.dossier}`,
         ].filter(Boolean).join("\n\n"),
         deadlineAt,
         flagNumbers: true,
@@ -1043,6 +1072,8 @@ ${JSON.stringify(generated.faqs)}
         ...(topicPlan ? { topicPlan } : {}),
         ...(writing ? { writing } : {}),
         ...(consistencyCheck ? { consistencyCheck } : {}),
+        // 재확인을 했는지, 무엇이 달랐는지 나중에 볼 수 있게 남깁니다.
+        ...(writing ? { factReview: factReview?.slice(0, 6000) ?? null } : {}),
         feedTally,
         /*
          * 도식을 그리라고 시켰는지 남깁니다.

@@ -162,8 +162,8 @@ export async function GET(request: Request) {
   const writeOne = (hint: string, key: string) => runBudgetedGeminiAutomation({
     operation: "cron-column-generate",
     actor: "cron",
-    // 주제 기획 1 + 조사 1 + 작성 1 + 응답 실패 시 1 + 분량 미달 시 1 + 문체 2 + 앞뒤 확인 1
-    plannedCalls: 8,
+    // 주제 기획 1 + 조사 1 + 작성 1 + 응답 실패 시 1 + 분량 미달 시 1 + 문체 2 + 사실 재확인 1 + 앞뒤 확인 1
+    plannedCalls: 9,
   }, () => generateColumn({
     formatHint: hint,
     createdBy: AUTOMATION_EMAIL,

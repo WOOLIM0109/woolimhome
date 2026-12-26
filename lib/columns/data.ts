@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import type { ColumnPost } from "./types";
+import { restoreEscapedStrong } from "@/lib/content-ops/editorial-style";
 import { sanitizeGeneratedHtml } from "@/lib/security/html";
 
 function publicClient() {
@@ -55,7 +56,8 @@ export async function getPublishedColumn(slug: string): Promise<ColumnPost | nul
 }
 
 export function safeArticleHtml(html: string) {
-  return sanitizeGeneratedHtml(html);
+  // 예전 칼럼의 FAQ 답에는 굵은 글씨 표시가 글자로 저장돼 있어 화면에 그대로 보였습니다.
+  return sanitizeGeneratedHtml(restoreEscapedStrong(html));
 }
 
 export function metadataArray<T>(post: ColumnPost, key: string): T[] {
