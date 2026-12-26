@@ -55,8 +55,8 @@ export async function POST(request: Request) {
     return NextResponse.json(await runBudgetedGeminiAutomation({
       operation: "content-generate",
       actor: user.email || "admin",
-      // 주제 기획 + 후보별 조사와 본문 생성
-      plannedCalls: 6,
+      // 주제 기획 + 후보별 조사와 본문 생성 + 앞뒤 확인
+      plannedCalls: 7,
     }, () => generateContentWorkItem(slot, scheduleKey, { brief })));
   } catch (generationError) {
     if (generationError instanceof GeminiAutomationBlocked) {

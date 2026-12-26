@@ -110,7 +110,7 @@ export async function POST(request: Request) {
   let failure: string | null = null;
   try {
     await runBudgetedGeminiAutomation({
-      operation: "content-generate", actor: user.email, plannedCalls: 6,
+      operation: "content-generate", actor: user.email, plannedCalls: 7,
     }, () => generateContentWorkItem(slot, scheduleKey, { writing }));
   } catch (generationError) {
     failure = generationError instanceof GeminiAutomationBlocked || generationError instanceof Error

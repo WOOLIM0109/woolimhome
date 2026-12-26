@@ -426,14 +426,14 @@ export async function GET(request: Request) {
         const result = await runBudgetedGeminiAutomation({
           operation: "cron-content-generate",
           actor: "cron",
-          // 주제 기획 + 후보별 조사 + 본문 생성
-          plannedCalls: 6,
+          // 주제 기획 + 후보별 조사 + 본문 생성 + 앞뒤 확인
+          plannedCalls: 7,
         }, () => generateContentWorkItem(target.slot, target.scheduleKey, {
           // 원고 몫으로 떼어 둔 시간 안에서만 씁니다. 한 단계를 끝낼 만큼
           // 남지 않았으면 부르지 않고 멈춥니다.
           deadlineAt: Math.min(runDeadlineAt, runStartedAt + GENERATION_BUDGET_MS),
         }));
-        aiCalls += 6;
+        aiCalls += 7;
         autoGeneration.push({ scheduleKey: target.scheduleKey, status: "generated", result });
       } catch (error) {
         const blocked = error instanceof GeminiAutomationBlocked;

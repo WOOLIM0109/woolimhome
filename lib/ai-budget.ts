@@ -49,6 +49,8 @@ export const AI_OUTPUT_LIMITS = {
   // 말투 다듬기는 소제목 한 구간씩 맡깁니다. 답이 짧아 잘릴 일이 거의 없습니다.
   // 원고를 통째로 넘기던 시절에는 12000 에서도 JSON 이 끝을 맺지 못하고 잘렸습니다.
   styleRevisionSection: envInt("AI_OUT_STYLE_SECTION", 6000),
+  // 글을 다 쓴 뒤 앞뒤가 맞는지 보는 답. 생각하는 데도 이 한도를 씁니다.
+  consistencyCheck: envInt("AI_OUT_CONSISTENCY", 10000),
   // 요약과 FAQ 는 본문보다 훨씬 짧습니다.
   styleRevisionHead: envInt("AI_OUT_STYLE_HEAD", 4000),
 } as const;

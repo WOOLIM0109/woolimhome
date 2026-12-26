@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, RotateCcw, Search, Sparkles, Trash2, Upload } from "lucide-react";
 import StatusBadge from "./StatusBadge";
 import StoryMaterials from "./StoryMaterials";
+import { ConsistencyPanel } from "./ConsistencyPanel";
+import type { ConsistencyRecord } from "@/lib/content-ops/consistency-check";
 import { itemNoteRef } from "@/lib/content-ops/case-note";
 import { portfolioDisplayState } from "@/lib/portfolio/display-state";
 import { portfolioStallState } from "@/lib/portfolio/stall-state";
@@ -103,6 +105,8 @@ type WorkItem = {
       sensitiveRegions?: unknown[];
     };
     validation?: { plainLength?: number; h2Count?: number; faqCount?: number; figureCount?: number; issues?: string[] };
+    /** 글을 쓴 직후 앞뒤가 맞는지 본 결과. */
+    consistencyCheck?: ConsistencyRecord;
     novelty?: {
       duplicate?: boolean;
       blockedReason?: "missing_knowledge" | "duplicate";
@@ -1616,6 +1620,9 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
                   review_note: "사례 메모와 이미지에 담긴 실제 이야기를 본문에 녹여 주세요. 주제와 확인된 사실은 그대로 둡니다.",
                 }))}
             />
+          )}
+          {item.status !== "published" && item.metadata?.consistencyCheck && item.metadata.generated && (
+            <ConsistencyPanel record={item.metadata.consistencyCheck} generated={item.metadata.generated} />
           )}
           {item.metadata?.generated?.bodyHtml && (
             <details className="mt-5 rounded-xl border border-[var(--line)] bg-white p-5">

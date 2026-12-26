@@ -569,7 +569,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         operation: body.action === "replace_topic" ? "content-replace-topic" : "content-regenerate",
         actor: user.email || "admin",
         // 주제가 그대로인 수정이면 저장해 둔 조사 결과를 다시 쓰므로 호출이 더 적습니다.
-        plannedCalls: body.action === "replace_topic" ? 6 : 4,
+        plannedCalls: body.action === "replace_topic" ? 7 : 5,
       }, () => regenerateContentItem(
         current as RegeneratableItem,
         body.review_note,
