@@ -31,25 +31,41 @@ export function monthSlots(month: string): PlanSlot[] {
  * 자리마다 검색어를 놓습니다.
  *
  * 이번 달에 안 쓴 것 → 문의가 온 것 → 쓴 지 오래된 것 → 많이 찾는 것 순서입니다.
+ * 「브로슈어제작」과 「브로셔제작」처럼 같은 글이 되기 쉬운 말은 한 묶음으로 셉니다.
  * 검색어가 모자라면 같은 달에 두 번 놓지만, 편성표에서 바로 보이게 이유에 적습니다.
  */
 export function assignKeywords(input: {
   slots: PlanSlot[]; keywords: PlannerKeyword[]; history: PlanTopic[]; inquiries?: Record<string, number>;
 }): FilledSlot[] {
   const used = new Map<string, number>();
+  const usedTopics = new Map<string, number>();
+  const topicOf = (item: PlannerKeyword) => `${item.channel}|${item.topic || item.keyword}`;
+  const members = new Map<string, Set<string>>();
+  for (const item of input.keywords) members.set(topicOf(item), (members.get(topicOf(item)) || new Set()).add(item.keyword));
+  const asked = new Map([...members].map(([topic, words]) => (
+    [topic, [...words].reduce((sum, word) => sum + (input.inquiries?.[word] || 0), 0)])));
+  // 묶음끼리는 대표 검색어로 견주고, 묶음 안에서도 대표를 먼저 씁니다.
+  const lead = (item: PlannerKeyword) => (!item.topic || item.topic === item.keyword ? 1 : 0);
   return input.slots.map((slot) => {
     if (slot.category === "포트폴리오") return { ...slot, keyword: null, earlier: [] };
-    const past = (keyword: string) => input.history.filter((topic) => topic.channel === slot.channel && topic.keyword === keyword);
-    const last = (keyword: string) => past(keyword).map((topic) => topic.date).sort().at(-1) || "";
+    const past = (item: PlannerKeyword) => input.history.filter((topic) => (
+      topic.channel === slot.channel && topic.keyword && members.get(topicOf(item))?.has(topic.keyword)));
+    const lastDate = (topics: PlanTopic[]) => topics.map((topic) => topic.date).sort().at(-1) || "";
+    const lastTopic = (item: PlannerKeyword) => lastDate(past(item));
+    const lastWord = (item: PlannerKeyword) => lastDate(past(item).filter((topic) => topic.keyword === item.keyword));
     const [keyword] = input.keywords
       .filter((item) => item.channel === slot.channel && item.category === slot.category)
-      .sort((a, b) => (used.get(a.keyword) || 0) - (used.get(b.keyword) || 0)
-        || (input.inquiries?.[b.keyword] || 0) - (input.inquiries?.[a.keyword] || 0)
-        || last(a.keyword).localeCompare(last(b.keyword))
+      .sort((a, b) => (usedTopics.get(topicOf(a)) || 0) - (usedTopics.get(topicOf(b)) || 0)
+        || (asked.get(topicOf(b)) || 0) - (asked.get(topicOf(a)) || 0)
+        || lastTopic(a).localeCompare(lastTopic(b))
+        || (used.get(a.keyword) || 0) - (used.get(b.keyword) || 0)
+        || lastWord(a).localeCompare(lastWord(b))
+        || lead(b) - lead(a)
         || b.monthlySearch - a.monthlySearch);
     if (!keyword) return { ...slot, keyword: null, earlier: [] };
     used.set(keyword.keyword, (used.get(keyword.keyword) || 0) + 1);
-    return { ...slot, keyword, earlier: past(keyword.keyword).sort((a, b) => b.date.localeCompare(a.date)) };
+    usedTopics.set(topicOf(keyword), (usedTopics.get(topicOf(keyword)) || 0) + 1);
+    return { ...slot, keyword, earlier: past(keyword).sort((a, b) => b.date.localeCompare(a.date)) };
   });
 }
 

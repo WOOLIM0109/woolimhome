@@ -43,10 +43,12 @@ export async function fetchKeywordTool(keywords: string[]): Promise<ToolRow[]> {
   const { NAVER_SEARCHAD_API_KEY: key, NAVER_SEARCHAD_SECRET: secret, NAVER_SEARCHAD_CUSTOMER_ID: customer } = process.env;
   if (!key || !secret || !customer) throw new Error("네이버 검색광고 열쇠가 아직 없습니다.");
   const found = new Map<string, ToolRow>();
-  for (let index = 0; index < keywords.length; index += HINTS_PER_CALL) {
+  // 같이 찾는 말도 함께 오므로, 이미 답을 받은 검색어는 다시 묻지 않습니다.
+  const left = [...new Set(keywords.map((keyword) => keyword.replace(/\s/g, "").toUpperCase()))];
+  for (let first = true; left.length; first = false) {
     // 짧은 시간에 몰아 물으면 네이버가 막습니다. 천천히 묻습니다.
-    if (index) await new Promise((resolve) => setTimeout(resolve, 700));
-    const hints = keywords.slice(index, index + HINTS_PER_CALL).map((keyword) => keyword.replace(/\s/g, "")).join(",");
+    if (!first) await new Promise((resolve) => setTimeout(resolve, 700));
+    const hints = left.splice(0, HINTS_PER_CALL).join(",");
     const timestamp = String(Date.now());
     const response = await fetch(`${HOST}${PATH}?hintKeywords=${encodeURIComponent(hints)}&showDetail=1`, {
       headers: { "X-Timestamp": timestamp, "X-API-KEY": key, "X-Customer": customer, "X-Signature": signRequest(timestamp, secret) },
@@ -54,6 +56,7 @@ export async function fetchKeywordTool(keywords: string[]): Promise<ToolRow[]> {
     });
     if (!response.ok) throw new Error(`네이버 키워드도구가 답하지 않았습니다 (${response.status}).`);
     for (const row of parseToolRows(await response.json())) found.set(row.keyword.toUpperCase(), row);
+    for (let index = left.length - 1; index >= 0; index -= 1) if (found.has(left[index])) left.splice(index, 1);
   }
   return [...found.values()];
 }

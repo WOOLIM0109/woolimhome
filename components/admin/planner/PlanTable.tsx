@@ -60,8 +60,12 @@ function TopicEditor({
           검색어
           <select className="form-input mt-2 font-normal" value={keyword} onChange={(event) => setKeyword(event.target.value)}>
             {!listed && <option value={topic.keyword}>{topic.keyword} (월 {topic.monthlySearch?.toLocaleString("ko-KR")}회)</option>}
-            {options.map((item) => (
-              <option key={item.keyword} value={item.keyword}>{item.keyword} (월 {item.monthlySearch.toLocaleString("ko-KR")}회)</option>
+            {[...new Set(options.map((item) => item.category))].map((category) => (
+              <optgroup key={category} label={category}>
+                {options.filter((item) => item.category === category).map((item) => (
+                  <option key={item.keyword} value={item.keyword}>{item.keyword} (월 {item.monthlySearch.toLocaleString("ko-KR")}회)</option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>
