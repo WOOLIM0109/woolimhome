@@ -3,7 +3,7 @@ import { isOwner } from "@/lib/auth";
 import { authenticatedAdmin } from "@/lib/content-ops/data";
 import { PlannerActionError, runPlannerAction } from "@/lib/planner/actions";
 import { GeminiAutomationBlocked } from "@/lib/gemini/automation";
-import { approvalMail, sendApprovalMail } from "@/lib/planner/approval-mail";
+import { approvalMail, sendApprovalMail, testMail } from "@/lib/planner/approval-mail";
 import { createMonthPlan } from "@/lib/planner/next-month-plan";
 import { loadPlanner, savePlanner } from "@/lib/planner/store";
 
@@ -55,6 +55,11 @@ export async function POST(request: Request) {
       throw new PlannerActionError("다른 사람이 먼저 고쳤습니다. 새로 불러온 내용을 확인해 주세요.", 409);
     }
     const owner = isOwner(user.email);
+    // 메일 설정을 바꾼 뒤 실제로 가는지 볼 때 씁니다. 편성은 건드리지 않습니다.
+    if (input.action === "test-mail") {
+      if (!owner) throw new PlannerActionError("대표만 시험할 수 있습니다.", 403);
+      return json({ mailed: await sendApprovalMail(testMail()) });
+    }
     if (input.action === "draft-plan") {
       if (state.keywords.length === 0) throw new PlannerActionError("편성에 쓸 검색어가 없습니다.");
       if (await createMonthPlan(state, user.email) === "exists") throw new PlannerActionError("이미 편성이 있습니다.", 409);

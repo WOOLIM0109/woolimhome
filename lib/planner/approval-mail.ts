@@ -58,6 +58,13 @@ export function approvalMail(action: string, result: { plan: MonthlyPlan | null;
   return null;
 }
 
+export function testMail(): ApprovalMail {
+  return {
+    subject: "[시험] 승인 알림 메일이 연결되었습니다",
+    text: ["시험으로 보낸 메일입니다. 승인하실 것은 없습니다.", "", "앞으로 직원이 편성이나 이번 주 제안을 올리면 이 주소로 알려 드립니다.", PLANNER_URL].join("\n"),
+  };
+}
+
 export async function sendApprovalMail(mail: ApprovalMail): Promise<MailResult> {
   const { RESEND_API_KEY: key, APPROVAL_MAIL_FROM: from, APPROVAL_MAIL_TO: to } = process.env;
   if (!key || !from || !to) return "off";
