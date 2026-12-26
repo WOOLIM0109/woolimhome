@@ -203,20 +203,6 @@ export async function fetchWoolimworksCustomers(
 }
 
 /**
- * **컨설팅 고객사**인가 — 지원사업 매칭 대상으로 볼 고객인가.
- *
- * 지금은 '최근 프로젝트가 있거나 지원사업 이력이 있으면' 이라 468곳 중 467곳이
- * 통과합니다. 그래서 화면에 고객사가 469곳 깔립니다.
- *
- * 실측(2026-10-30): 진행 중 10곳 · 지원사업 이력 8곳 · 둘을 합쳐 **12곳**.
- */
-export function isConsultingCustomer(customer: WoolimworksCustomer) {
-  return customer.display_status === "active"
-    || customer.contract_status === "contracted"
-    || customer.support_projects > 0;
-}
-
-/**
  * 매칭이 쓸 요건. **꺼 둔 것까지** 읽습니다.
  *
  * 꺼 둔 것을 빼고 읽으면 '아직 안 적은 고객사' 와 '사업자를 다 꺼서 대상이

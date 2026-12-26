@@ -33,10 +33,10 @@ type CustomerEntity = {
 type CustomerRow = {
   id: string; name: string; region: string | null; founded_on: string | null;
   display_status: string | null; contract_status: string | null; support_projects: number;
-  consulting: boolean; entities: CustomerEntity[];
+  target: boolean; entities: CustomerEntity[];
 };
 type CustomerList = {
-  as_of: string; consulting_count: number; customers: CustomerRow[];
+  as_of: string; target_count: number; customers: CustomerRow[];
   orphans: (CustomerEntity & { customer_id: string })[];
 };
 
@@ -97,7 +97,7 @@ function 글자로(value: unknown) {
 }
 
 export default function CustomerProfilesPanel() {
-  const [scope, setScope] = useState<"consulting" | "all">("consulting");
+  const [scope, setScope] = useState<"target" | "all">("target");
   const [query, setQuery] = useState("");
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState<{ customer: string; key: string } | null>(null);
@@ -202,7 +202,7 @@ export default function CustomerProfilesPanel() {
     const text = query.trim().toLocaleLowerCase();
     return (list.data?.customers ?? [])
       // 요건을 적어 둔 고객사는 범위와 상관없이 보여 줍니다 — 적은 것이 사라지면 안 됩니다.
-      .filter((row) => scope === "all" || row.consulting || row.entities.length > 0)
+      .filter((row) => scope === "all" || row.target || row.entities.length > 0)
       .filter((row) => !text || row.name.toLocaleLowerCase().includes(text))
       .slice(0, 200);
   }, [list.data, scope, query]);
@@ -217,12 +217,13 @@ export default function CustomerProfilesPanel() {
         고객 원본은 <strong>울림웍스</strong>입니다. 여기서는 <strong>지원사업 판정에만 필요한 칸</strong>을 덧붙입니다.
         울림웍스에 업종·매출·직원수·인증 칸이 없어서, 적어 두지 않으면 판정이 모두 &lsquo;확인 필요&rsquo;로 남습니다.
         판정 단위는 <strong>사업자</strong>라 한 고객사에 사업자를 여럿 둘 수 있습니다.
+        <strong>사업자를 추가해 켜 둔 고객사만 판정합니다.</strong> 새 고객사를 판정하려면 &lsquo;전체 보기&rsquo;에서 찾아 사업자를 추가하세요.
       </p>
     </div>
 
     <div className={`${panel} flex flex-wrap items-center gap-3 p-4`}>
       <div className="flex flex-wrap gap-2" aria-label="고객사 범위">
-        {([["consulting", `컨설팅 고객사 ${list.data?.consulting_count ?? 0}곳`], ["all", "전체 보기"]] as const)
+        {([["target", `판정 대상 ${list.data?.target_count ?? 0}곳`], ["all", "전체 보기"]] as const)
           .map(([key, text]) => <button type="button" key={key} aria-pressed={scope === key}
             className={`${button} ${scope === key ? "border-stone-800 bg-stone-800 text-white hover:bg-stone-700" : ""}`}
             onClick={() => setScope(key)}>{text}</button>)}
@@ -246,6 +247,7 @@ export default function CustomerProfilesPanel() {
           {customer.display_status === "active" ? <Badge tone="green">진행 중</Badge> : null}
           {customer.contract_status === "contracted" ? <Badge tone="green">계약함</Badge> : null}
           {customer.support_projects > 0 ? <Badge>지원사업 {customer.support_projects}건</Badge> : null}
+          {customer.target ? <Badge tone="green">판정 대상</Badge> : null}
           {!customer.entities.length ? <Badge tone="amber">요건 미입력</Badge> : null}
         </div>
         <p className="mt-1 text-xs text-stone-500">

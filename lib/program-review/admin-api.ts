@@ -3,7 +3,7 @@ import { ProgramAgentService, requireUuid } from "./agent-api.ts";
 import { hasCredentialLikeValue, ProgramApiError } from "./agent-auth.ts";
 import { applySelfProfileProposal, readApprovedSelfProfiles, strictKeys } from "./profiles-store.ts";
 import { entityTargetId, entityTargetName, fetchWoolimworksCustomers, groupByCustomer,
-  isConsultingCustomer, listActiveCustomerProfiles, listCustomerProfiles,
+  listActiveCustomerProfiles, listCustomerProfiles,
   missingFields, parseSave, saveCustomerProfile } from "./customer-profiles.ts";
 import { buildCustomerDeliveries, customerIdOf, DELIVERY_SEND_LIMIT, type DeliveryRequirement } from "./customer-delivery.ts";
 
@@ -230,10 +230,11 @@ export class ProgramAdminService {
       version: row.version, updated_by: row.updated_by, updated_at: row.updated_at,
       missing: missingFields(row.profile ?? {}),
     });
-    const rows = customers.map(customer => ({
-      ...customer, consulting: isConsultingCustomer(customer),
-      entities: (byCustomer.get(customer.id) ?? []).map(entity),
-    }));
+    // 판정 대상은 요건을 적어 켜 둔 고객사뿐입니다 (2026-12-27, `profiles-run.ts`).
+    const rows = customers.map(customer => {
+      const entities = (byCustomer.get(customer.id) ?? []).map(entity);
+      return { ...customer, target: entities.some(row => row.active), entities };
+    });
     // 우리가 적어 둔 요건인데 울림웍스 목록에 없는 고객. 연결이 끊긴 것이라
     // 조용히 감추면 적어 둔 것이 사라진 것처럼 보입니다.
     const known = new Set(customers.map(row => row.id));
@@ -241,7 +242,7 @@ export class ProgramAdminService {
       .map(row => ({ customer_id: row.customer_id, ...entity(row) }));
     return {
       as_of: this.now.toISOString(),
-      consulting_count: rows.filter(row => row.consulting).length,
+      target_count: rows.filter(row => row.target).length,
       customers: rows, orphans,
     };
   }
