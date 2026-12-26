@@ -77,6 +77,11 @@ function escapeHtml(value: string) {
     .replaceAll("'", "&#39;");
 }
 
+/** 글자로 굳어 버린 굵은 글씨 표시(&lt;strong&gt;)를 되돌립니다. 다른 태그는 되살리지 않습니다. */
+export function restoreEscapedStrong(html: string) {
+  return html.replace(/&lt;strong&gt;((?:(?!&lt;)[^<])*)&lt;\/strong&gt;/gi, "<strong>$1</strong>");
+}
+
 export function safeInlineStrongHtml(value: string) {
   const source = stripFaqPrefix(value);
   const parts: string[] = [];

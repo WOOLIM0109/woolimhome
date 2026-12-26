@@ -105,7 +105,9 @@ const NUMBER_WITH_UNIT = /\d[\d,.]*\s*(?:%|퍼센트|조|억|만|원|명|배|개
  */
 export function unsupportedNumbers(draft: Draft, facts: string) {
   const flat = (value: string) => value.replace(/[\s,]/g, "");
-  const known = new Set((facts.match(NUMBER_WITH_UNIT) || []).map(flat));
+  // 「확인 못 함」·「글과 다름」 칸에 적힌 숫자는 근거가 아닙니다.
+  const confirmed = facts.replace(/\[(?:공식자료 미확인|외부 조사 불가|글과 다른 내용)[^\]]*\][\s\S]*?(?=\n[#*\s]*\[|$)/g, " ");
+  const known = new Set((confirmed.match(NUMBER_WITH_UNIT) || []).map(flat));
   const body = draft.bodyHtml.slice(0, contactStart(draft.bodyHtml)).replace(/<svg[\s>][\s\S]*?<\/svg>/gi, " ");
   const sentences = [body, draft.summary, ...draft.faq.map((item) => item.answer)].join("\n")
     .replace(/<\/(?:p|li|h[1-6]|td|th|blockquote)>|<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")
