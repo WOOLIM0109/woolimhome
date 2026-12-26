@@ -6,6 +6,7 @@ import { useState } from "react";
 import { PenLine, Save } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useAccess } from "@/hooks/useAccess";
+import ColumnCategorySelect from "@/components/admin/ColumnCategorySelect";
 import VisualHtmlEditor from "@/components/admin/VisualHtmlEditor";
 import { readJsonResponse } from "@/lib/http/read-json";
 import type { ColumnKind } from "@/lib/columns/types";
@@ -137,11 +138,7 @@ export default function NewColumnPage() {
         </Field>
         <div className="grid gap-5 md:grid-cols-2">
           <Field label="카테고리">
-            <input
-              value={form.category}
-              onChange={(event) => setForm({ ...form, category: event.target.value })}
-              className="input"
-            />
+            <ColumnCategorySelect value={form.category} onChange={(category) => setForm({ ...form, category })} />
           </Field>
           <Field label="콘텐츠 유형">
             <select
