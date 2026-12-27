@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { weekLabel } from "@/lib/planner/labels";
-import type { EditableTopicFields, MonthlyPlan, PlannerKeyword, WeeklyBoard } from "@/lib/planner/types";
+import type { BlogChannel, EditableTopicFields, MonthlyPlan, PlannerKeyword, WeeklyBoard } from "@/lib/planner/types";
 import PlanTable from "./PlanTable";
 import WeeklyProposals, { type PlannerRole } from "./WeeklyProposals";
 
@@ -33,6 +33,7 @@ export default function PlannerView({
   emptyPlan,
   live = false,
   writingPanel,
+  blog,
 }: {
   role: PlannerRole;
   board: WeeklyBoard | null;
@@ -45,8 +46,10 @@ export default function PlannerView({
   live?: boolean;
   /** 「글쓰기 기준」 탭 내용. 없으면 탭을 보이지 않습니다. */
   writingPanel?: React.ReactNode;
+  /** 브랜드 메뉴에서 열면 그 블로그부터 보여 줍니다. */
+  blog?: BlogChannel;
 }) {
-  const [tab, setTab] = useState<Tab>(board ? "proposals" : "plan");
+  const [tab, setTab] = useState<Tab>(board && !blog ? "proposals" : "plan");
   const waiting = { proposals: board?.stage === "owner", plan: plan?.stage === "owner" };
 
   return (
@@ -92,6 +95,7 @@ export default function PlannerView({
           onApprove={handlers.onApprovePlan}
           onReturn={handlers.onReturnPlan}
           live={live}
+          blog={blog}
         />
       ) : emptyPlan)}
     </>

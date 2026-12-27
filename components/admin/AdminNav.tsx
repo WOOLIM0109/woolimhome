@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import {
+  AtSign,
   Bell,
   BookOpen,
   Bot,
@@ -12,13 +13,12 @@ import {
   ChevronDown,
   FileCheck2,
   FileSearch,
-  Home,
+  ImageIcon,
   LayoutDashboard,
   MessageSquareText,
   Newspaper,
-  Palette,
+  PenLine,
   PhoneIncoming,
-  Repeat2,
   ShieldCheck,
   Star,
   Trash2,
@@ -36,6 +36,8 @@ import {
   toggleFavorite,
   type NavItem,
 } from "@/lib/admin-nav";
+import { BRANDS, channelHref, type ChannelId } from "@/lib/admin-brands";
+import useChannelCounts from "@/components/admin/brand/useChannelCounts";
 
 /**
  * 관리자 왼쪽 메뉴. 넓은 화면에서는 묶음과 즐겨찾기로, 좁은 화면에서는
@@ -44,18 +46,24 @@ import {
  * 즐겨찾기와 접은 묶음은 이 브라우저에만 기억합니다. 다른 PC에서는 다시 골라야 합니다.
  */
 
+const CHANNEL_ICONS: Record<ChannelId, LucideIcon> = {
+  blog: PenLine,
+  column: Newspaper,
+  threads: AtSign,
+  instagram: ImageIcon,
+};
+
 const ICONS: Record<string, LucideIcon> = {
+  ...Object.fromEntries(BRANDS.flatMap((brand) => (
+    brand.channels.map((channel) => [channelHref(brand.id, channel), CHANNEL_ICONS[channel]])
+  ))),
   "/admin": LayoutDashboard,
   "/admin/planner": CalendarCheck,
   "/admin/sources": Bell,
   "/admin/knowledge": BookOpen,
-  "/admin/naver-consulting": Home,
-  "/admin/naver-design": Palette,
-  "/admin/columns": Newspaper,
   "/admin/openchat": MessageSquareText,
   "/admin/reviews": FileCheck2,
   "/admin/schedule": CalendarDays,
-  "/admin/reuse": Repeat2,
   "/admin/program-review": FileSearch,
   "/admin/inquiries": PhoneIncoming,
   "/admin/keywords": TrendingUp,
@@ -64,6 +72,9 @@ const ICONS: Record<string, LucideIcon> = {
   "/admin/retention": Trash2,
   "/partner": BriefcaseBusiness,
 };
+
+/** 처음 열었을 때 펼쳐 두는 묶음. 매일 쓰는 브랜드는 접지 않습니다. */
+const OPEN_AT_FIRST = new Set(["overview", ...BRANDS.filter((brand) => brand.open).map((brand) => brand.id as string)]);
 
 const FAVORITES_KEY = "woolim.nav.favorites";
 const GROUPS_KEY = "woolim.nav.openGroups";
@@ -128,13 +139,18 @@ function NavRow({
   favorite,
   canAdd,
   onToggle,
+  full = false,
+  count = 0,
 }: {
   item: NavItem;
   pathname: string;
   favorite: boolean;
   canAdd: boolean;
   onToggle: () => void;
+  full?: boolean;
+  count?: number;
 }) {
+  const label = full ? item.full ?? item.label : item.label;
   const Icon = ICONS[item.href] ?? LayoutDashboard;
   const active = isActive(pathname, item.href);
   const disabled = !favorite && !canAdd;
@@ -142,14 +158,15 @@ function NavRow({
     <div className="group flex items-center">
       <Link href={item.href} className={linkClass(active)} aria-current={active ? "page" : undefined}>
         <Icon size={17} strokeWidth={1.8} aria-hidden className="shrink-0" />
-        <span className="truncate">{item.label}</span>
+        <span className="truncate">{label}</span>
+        {count > 0 && <span className="ml-auto bg-[#eb6826] px-1.5 text-xs font-bold leading-5 text-white" title={`확인할 글 ${count}개`}>{count}</span>}
       </Link>
       <button
         type="button"
         onClick={onToggle}
         disabled={disabled}
         aria-pressed={favorite}
-        aria-label={favorite ? `${item.label} 즐겨찾기에서 빼기` : `${item.label} 즐겨찾기에 넣기`}
+        aria-label={favorite ? `${item.full ?? item.label} 즐겨찾기에서 빼기` : `${item.full ?? item.label} 즐겨찾기에 넣기`}
         title={disabled ? `즐겨찾기는 ${MAX_FAVORITES}개까지입니다` : favorite ? "즐겨찾기에서 빼기" : "즐겨찾기에 넣기"}
         className={`mr-2 grid size-7 shrink-0 place-items-center transition-opacity disabled:cursor-not-allowed ${
           favorite
@@ -167,11 +184,12 @@ export default function AdminNav({ pathname }: { pathname: string }) {
   const favorites = parseFavorites(useStored(FAVORITES_KEY));
   const openGroups = parseOpenGroups(useStored(GROUPS_KEY));
   const currentGroup = activeGroupId(pathname);
+  const counts = useChannelCounts();
+  const countOf = (href: string) => counts?.[href.replace("/admin/brand/", "")]?.review ?? 0;
   const canAdd = favorites.length < MAX_FAVORITES;
 
   const toggleStar = (href: string) => write(FAVORITES_KEY, JSON.stringify(toggleFavorite(favorites, href)));
-  // 아무것도 기억된 게 없으면 지금 화면이 든 묶음만 펼칩니다.
-  const isOpen = (id: string) => id === currentGroup || (openGroups[id] ?? false);
+  const isOpen = (id: string) => id === currentGroup || (openGroups[id] ?? OPEN_AT_FIRST.has(id));
   const toggleGroup = (id: string) => write(GROUPS_KEY, JSON.stringify({ ...openGroups, [id]: !isOpen(id) }));
 
   const pinned = favoriteItems(favorites);
@@ -194,7 +212,7 @@ export default function AdminNav({ pathname }: { pathname: string }) {
               }`}
             >
               {favorites.includes(item.href) && <Star size={13} fill="currentColor" className="text-[#eb6826]" aria-hidden />}
-              <Icon size={16} strokeWidth={1.8} aria-hidden /> {item.label}
+              <Icon size={16} strokeWidth={1.8} aria-hidden /> {item.full ?? item.label}
             </Link>
           );
         })}
@@ -213,6 +231,8 @@ export default function AdminNav({ pathname }: { pathname: string }) {
                 item={item}
                 pathname={pathname}
                 favorite
+                full
+                count={countOf(item.href)}
                 canAdd={canAdd}
                 onToggle={() => toggleStar(item.href)}
               />
@@ -231,11 +251,11 @@ export default function AdminNav({ pathname }: { pathname: string }) {
                 disabled={locked}
                 aria-expanded={open}
                 title={locked ? "지금 보는 화면이 든 묶음은 펼쳐 둡니다" : undefined}
-                className="flex w-full items-center justify-between px-5 py-3 text-left text-[12px] font-bold tracking-[0.04em] text-[#161616] hover:bg-[#fafafa] disabled:cursor-default disabled:hover:bg-transparent"
+                className="flex w-full items-center justify-between px-5 py-3 text-left text-[14px] font-bold text-[#161616] hover:bg-[#fafafa] disabled:cursor-default disabled:hover:bg-transparent"
               >
                 <span>
                   {group.label}
-                  <span className="ml-1.5 font-semibold text-[var(--muted)]">{group.items.length}</span>
+                  {group.soon && <span className="ml-2 text-xs font-medium text-[var(--muted)]">준비 중</span>}
                 </span>
                 {!locked && (
                   <ChevronDown
@@ -254,6 +274,7 @@ export default function AdminNav({ pathname }: { pathname: string }) {
                       pathname={pathname}
                       favorite={favorites.includes(item.href)}
                       canAdd={canAdd}
+                      count={countOf(item.href)}
                       onToggle={() => toggleStar(item.href)}
                     />
                   ))}

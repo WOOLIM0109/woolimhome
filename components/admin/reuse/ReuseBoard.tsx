@@ -18,7 +18,12 @@ async function call<T>(body?: unknown): Promise<T> {
 
 const day = (value: string) => new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", timeZone: "Asia/Seoul" }).format(new Date(value));
 
-export default function ReuseBoard() {
+export default function ReuseBoard({ blog, only }: {
+  /** 한 블로그의 글만 보여 줍니다. */
+  blog?: ReuseItem["blog"];
+  /** 쓸 곳을 하나로 정해 둡니다. 채널 메뉴에서 열 때 씁니다. */
+  only?: ReuseChannel;
+}) {
   const [items, setItems] = useState<ReuseItem[] | null>(null);
   const [message, setMessage] = useState("");
   const [plannedOnly, setPlannedOnly] = useState(false);
@@ -27,16 +32,17 @@ export default function ReuseBoard() {
   useEffect(() => { call<{ items: ReuseItem[] }>().then((data) => setItems(data.items), (error) => setMessage(error.message)); }, []);
 
   if (!items) return <p className="mt-8 text-[var(--muted)]" role="status">{message || "글을 불러오는 중입니다."}</p>;
-  const shown = plannedOnly ? items.filter((item) => item.planned.length) : items;
+  const shown = items.filter((item) => (!blog || item.blog === blog)
+    && (!plannedOnly || (only ? item.planned.includes(only) : item.planned.length > 0)));
   const replace = (id: string, draft: ReuseDraft) => setItems((current) => current!.map((item) => (item.id === id
     ? { ...item, drafts: [...item.drafts.filter((other) => other.channel !== draft.channel), draft] } : item)));
 
   return (
     <>
       <ol className="mt-6 list-decimal bg-[#f7f7f7] p-4 pl-9 text-sm leading-7">
-        <li>글을 고르고 쓸 곳을 누릅니다. 인스타그램과 스레드는 1분 안팎, 칼럼은 3~5분 걸립니다.</li>
+        <li>{only ? "블로그 글을 고르고 만들기를 누릅니다. 1분 안팎 걸립니다." : "글을 고르고 쓸 곳을 누릅니다. 인스타그램과 스레드는 1분 안팎, 칼럼은 3~5분 걸립니다."}</li>
         <li>읽어 보고 고친 뒤 저장합니다. 노란 상자가 있으면 그 부분부터 확인합니다.</li>
-        <li>복사해서 직접 올립니다. 칼럼은 비공개로 저장되며, 칼럼 화면에서 공개합니다.</li>
+        <li>{only ? "복사해서 앱에 직접 올립니다." : "복사해서 직접 올립니다. 칼럼은 비공개로 저장되며, 칼럼 화면에서 공개합니다."}</li>
       </ol>
       <label className="mt-5 flex items-center gap-2 text-sm font-semibold">
         <input type="checkbox" checked={plannedOnly} onChange={(event) => setPlannedOnly(event.target.checked)} />
@@ -45,7 +51,7 @@ export default function ReuseBoard() {
       {shown.length ? (
         <ul className="mt-4 border-t border-[#262626]">
           {shown.map((item) => (
-            <Item key={item.id} item={item} open={openId === item.id}
+            <Item key={item.id} item={item} only={only} open={openId === item.id}
               onToggle={() => setOpenId(openId === item.id ? "" : item.id)}
               onDraft={(draft) => replace(item.id, draft)} />
           ))}
@@ -59,13 +65,13 @@ export default function ReuseBoard() {
   );
 }
 
-function Item({ item, open, onToggle, onDraft }: { item: ReuseItem; open: boolean; onToggle: () => void; onDraft: (draft: ReuseDraft) => void }) {
-  const [channel, setChannel] = useState<ReuseChannel>(item.planned[0] || "instagram");
+function Item({ item, only, open, onToggle, onDraft }: { item: ReuseItem; only?: ReuseChannel; open: boolean; onToggle: () => void; onDraft: (draft: ReuseDraft) => void }) {
+  const [channel, setChannel] = useState<ReuseChannel>(only || item.planned[0] || "instagram");
   const [busy, setBusy] = useState<ReuseChannel | null>(null);
   const [message, setMessage] = useState("");
   const draft = item.drafts.find((other) => other.channel === channel);
   const label = REUSE_CHANNELS.find((other) => other.value === channel)!.label;
-  const made = REUSE_CHANNELS.filter((other) => item.drafts.some((one) => one.channel === other.value && (one.body || one.columnId)));
+  const made = REUSE_CHANNELS.filter((other) => (!only || other.value === only) && item.drafts.some((one) => one.channel === other.value && (one.body || one.columnId)));
   const exists = Boolean(draft?.body || draft?.columnId);
 
   const create = async () => {
@@ -95,11 +101,11 @@ function Item({ item, open, onToggle, onDraft }: { item: ReuseItem; open: boolea
             {item.planned.length > 0 && ` · 편성: ${REUSE_CHANNELS.filter((other) => item.planned.includes(other.value)).map((other) => other.label).join(", ")}`}
           </span>
         </span>
-        <span className="text-sm font-semibold">{made.length ? `만든 글: ${made.map((other) => other.label).join(", ")}` : "아직 없음"}</span>
+        <span className="text-sm font-semibold">{!made.length ? "아직 없음" : only ? "만들어 둠" : `만든 글: ${made.map((other) => other.label).join(", ")}`}</span>
       </button>
       {open && (
         <div className="pb-6 pl-1">
-          <div className="flex flex-wrap gap-2" role="group" aria-label="쓸 곳">
+          {!only && <div className="flex flex-wrap gap-2" role="group" aria-label="쓸 곳">
             {REUSE_CHANNELS.map((other) => (
               <button key={other.value} type="button" aria-pressed={channel === other.value} disabled={busy !== null}
                 onClick={() => { setChannel(other.value); setMessage(""); }}
@@ -107,7 +113,7 @@ function Item({ item, open, onToggle, onDraft }: { item: ReuseItem; open: boolea
                 {other.label}
               </button>
             ))}
-          </div>
+          </div>}
           {channel === "homepage" && item.portfolio ? (
             <p className="mt-4 text-sm text-[var(--muted)]">포트폴리오 글은 칼럼으로 다시 쓰지 않습니다.</p>
           ) : (
