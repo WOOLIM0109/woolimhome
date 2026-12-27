@@ -6,6 +6,8 @@ import { MORNING_REPAIR_LIMIT, morningProgramLimit } from "./config";
 import { pickDistinctPrograms } from "./daily-pick";
 import { pickQueueCandidates } from "./morning-queue";
 import { condenseProgramSummaries } from "./condense-run";
+import { generatePostDetail } from "./post-detail-run";
+import { storedPostDetail, type PostDetailSource } from "./post-detail";
 import { GeminiAutomationBlocked, runBudgetedGeminiAutomation } from "@/lib/gemini/automation";
 import { sendOpenchatNotification } from "./push";
 import type { CollectedProgram, OpenchatCronTask, OpenchatSource } from "./types";
@@ -264,6 +266,7 @@ async function queueMorningPrograms(date: string) {
 
   const trimmed = await limitDailyReviewQueue(date);
   const condensed = await condenseDailyPrograms(date);
+  const postDetails = await writeDailyPostDetails(date);
   return {
     pool: (pool || []).length,
     carried: carried || 0,
@@ -273,6 +276,7 @@ async function queueMorningPrograms(date: string) {
     skippedNotSupport,
     dailyLimit: trimmed,
     condensed,
+    postDetails,
   };
 }
 
@@ -533,6 +537,90 @@ async function retireExpiredQueued() {
     .select("id");
   if (error) throw new Error(error.message);
   return data?.length || 0;
+}
+
+/** 한 번에 상세 안내를 만들 공고 수. 줄에 선 다섯 건과 이월분 몇 건이면 넉넉합니다. */
+const POST_DETAIL_DAILY_LIMIT = 8;
+
+/**
+ * 그날 줄에 선 공고마다 담당자 글 모양의 상세 안내를 만들어 raw_payload.postDetail 에 둡니다.
+ *
+ * 공고 매칭이 모아 둔 공고 본문·첨부 글자를 읽힙니다. 이미 만든 공고는 다시 부르지 않습니다.
+ * 상한에 걸리거나 실패해도 게시는 멈추지 않습니다 — 그 공고만 짧은 모양으로 나갑니다.
+ */
+async function writeDailyPostDetails(date: string) {
+  if (process.env.OPENCHAT_POST_DETAIL === "false") return { written: 0, skipped: "꺼 둠" };
+  const admin = createAdminClient();
+  const { data: todays, error } = await admin.from("openchat_programs")
+    .select("id,title,source_url,deadline_at,regions,raw_payload")
+    .eq("draft_for", date)
+    .in("status", ["review_required", "approved"])
+    .order("priority")
+    .order("deadline_at")
+    .limit(POST_DETAIL_DAILY_LIMIT);
+  if (error) throw new Error(error.message);
+  const targets = (todays || []).filter((row) => !storedPostDetail(row.raw_payload));
+  if (!targets.length) return { written: 0 };
+
+  const sources: Array<{ row: (typeof targets)[number]; source: PostDetailSource }> = [];
+  for (const row of targets) {
+    const [{ data: discovery }, { data: attachments }, { data: requirement }] = await Promise.all([
+      admin.from("openchat_program_attachment_discovery").select("detail_text").eq("program_id", row.id).maybeSingle(),
+      admin.from("openchat_program_attachments").select("file_name,text_content,text_status")
+        .eq("program_id", row.id).eq("text_status", "extracted").order("id"),
+      admin.from("openchat_program_requirements").select("requirements").eq("program_id", row.id).maybeSingle(),
+    ]);
+    const texts = [
+      { label: "공고 본문", text: String(discovery?.detail_text || "") },
+      ...(attachments || []).map((item) => ({ label: `첨부 ${item.file_name || ""}`.trim(), text: String(item.text_content || "") })),
+    ].filter((item) => item.text.trim());
+    if (!texts.length) continue;
+    sources.push({
+      row,
+      source: {
+        title: row.title,
+        sourceUrl: row.source_url,
+        deadlineAt: row.deadline_at,
+        regions: row.regions,
+        requirements: (requirement?.requirements as Record<string, unknown> | null) || null,
+        texts,
+      },
+    });
+  }
+  if (!sources.length) return { written: 0, noSource: targets.length };
+
+  try {
+    const results = await runBudgetedGeminiAutomation({
+      operation: "openchat-morning-post-detail",
+      actor: "cron",
+      plannedCalls: sources.length,
+      estimatedInputTokens: 30_000 * sources.length,
+      estimatedOutputTokens: 3_000 * sources.length,
+    }, () => Promise.allSettled(sources.map(({ source }) => generatePostDetail(source))));
+    let written = 0;
+    const failures: string[] = [];
+    for (let index = 0; index < results.length; index += 1) {
+      const result = results[index];
+      const { row } = sources[index];
+      if (result.status !== "fulfilled" || !result.value) {
+        failures.push(row.title.slice(0, 40));
+        continue;
+      }
+      const { error: updateError } = await admin.from("openchat_programs").update({
+        raw_payload: { ...(row.raw_payload || {}), postDetail: result.value },
+        updated_at: new Date().toISOString(),
+      }).eq("id", row.id);
+      if (updateError) throw new Error(updateError.message);
+      written += 1;
+    }
+    return { written, failed: failures.length, noSource: targets.length - sources.length };
+  } catch (error) {
+    const blocked = error instanceof GeminiAutomationBlocked;
+    return {
+      written: 0,
+      skipped: blocked ? "지출 상한" : (error instanceof Error ? error.message : "상세 안내 실패"),
+    };
+  }
 }
 
 async function finalizeMorningCutoff(date: string) {

@@ -1,4 +1,5 @@
 import { CONSULTATION_FOOTER } from "./config.ts";
+import { storedPostDetail, type PostDetail } from "./post-detail.ts";
 import type { OpenchatContentDraft, OpenchatProgram } from "./types";
 
 /**
@@ -158,7 +159,99 @@ export function formatProgramEntry(program: OpenchatProgram) {
   return lines.join("\n");
 }
 
+const RULE = "━━━━━━━━━━━━━━━";
+
+/** 지역 꼬리표. 상세 안내 → 제목 앞머리 → 수집된 지역 순서로 봅니다. */
+function regionTag(program: OpenchatProgram, detail: PostDetail | null) {
+  const fromTitle = cleanProgramTitle(program.title).match(/^\[([^\]]+)\]/)?.[1];
+  const region = detail?.region || fromTitle || (program.regions?.length === 1 ? program.regions[0] : "") || "전국";
+  return `[${region}]`;
+}
+
+function programName(program: OpenchatProgram, detail: PostDetail | null) {
+  return detail?.name || cleanProgramTitle(program.title).replace(/^\[[^\]]+\]\s*/, "");
+}
+
+/**
+ * 마감. 날짜는 수집된 마감에서, 시각은 원문에 적힌 것이 있으면 그것을 씁니다.
+ * 수집기는 시각을 모르면 23:59 로 두는데, 원문은 "오전 10:00" 마감인 경우가 있습니다.
+ */
+function deadlineText(program: OpenchatProgram, detail: PostDetail | null) {
+  const formatted = formatPostDeadline(program.deadline_at);
+  if (!detail?.deadlineTime || !program.deadline_at || formatted === "공고문 참조") return formatted;
+  return `${formatted.replace(/\s+\d{2}:\d{2}$/, "")} ${detail.deadlineTime}`;
+}
+
+function overviewEntry(program: OpenchatProgram, index: number) {
+  const detail = storedPostDetail(program.raw_payload);
+  const money = detail?.summaryMoney || compactSummary(program.support_summary, 60);
+  const lines = [`${index + 1}. ${regionTag(program, detail)} ${programName(program, detail)}`];
+  if (money) lines.push(`💰 ${money}`);
+  lines.push(`📅 마감｜${deadlineText(program, detail)}`);
+  lines.push(shortProgramUrl(program.source_url));
+  return lines.join("\n");
+}
+
+function detailEntry(program: OpenchatProgram, index: number) {
+  const detail = storedPostDetail(program.raw_payload);
+  const blocks: string[] = [`${index + 1}. ${regionTag(program, detail)} ${programName(program, detail)}`];
+  if (!detail) {
+    // 상세 안내를 아직 못 만든 공고는 예전처럼 짧게 씁니다. 게시가 멈추면 안 됩니다.
+    const target = compactSummary(program.applicant_summary);
+    const support = compactSummary(program.support_summary);
+    if (target) blocks.push(`▪ 대상\n${target}`);
+    if (support) blocks.push(`▪ 지원내용\n${support}`);
+    const email = applicationEmail(program.application_method);
+    blocks.push([`▪ 마감｜${deadlineText(program, null)}`, email ? `▪ 신청방법｜이메일 접수 (${email})` : ""]
+      .filter(Boolean).join("\n"));
+    blocks.push(`🔗 공고 링크\n${shortProgramUrl(program.source_url)}`);
+    return blocks.join("\n\n");
+  }
+  if (detail.money.length) blocks.push(detail.money.map((line) => `💰 ${line}`).join("\n"));
+  if (detail.target) blocks.push(`▪ 대상\n${detail.target}`);
+  if (detail.content.length) {
+    blocks.push(`▪ 지원내용\n${detail.content.length === 1 ? detail.content[0] : detail.content.map((line) => `- ${line}`).join("\n")}`);
+  }
+  for (const section of detail.sections) {
+    blocks.push(`📍 ${section.title}\n${section.lines.map((line) => `- ${line}`).join("\n")}`);
+  }
+  if (detail.notes.length) blocks.push(detail.notes.map((line) => `※ ${line}`).join("\n"));
+  const facts = [
+    detail.period ? `▪ 신청기간｜${detail.period}` : "",
+    `▪ 마감｜${deadlineText(program, detail)}`,
+    detail.method ? `▪ 신청방법｜${detail.method}` : "",
+    detail.contact ? `▪ 문의｜${detail.contact}` : "",
+  ].filter(Boolean);
+  blocks.push(facts.join("\n"));
+  blocks.push(`🔗 공고 링크\n${shortProgramUrl(program.source_url)}`);
+  if (detail.applyUrl) blocks.push(`🔗 신청 링크\n${detail.applyUrl}`);
+  return blocks.join("\n\n");
+}
+
+/**
+ * 담당자가 손으로 올리던 글과 같은 모양의 오전 게시문입니다.
+ *
+ *   ✅ 머리글 → 📢 한 줄 소개 → 📌 한눈에 보기 → 📋 상세 안내 → 상담 문구
+ *
+ * 상세 안내가 하나도 없으면(모델 실패·원문 없음) 예전 짧은 모양으로 냅니다.
+ */
 export function formatMorningPost(programs: OpenchatProgram[], date: string) {
+  if (!programs.some((program) => storedPostDetail(program.raw_payload))) return formatShortMorningPost(programs, date);
+  const weekday = WEEKDAYS[new Date(`${date}T12:00:00+09:00`).getUTCDay()];
+  const header = `✅ ${date.replaceAll("-", ". ")}.(${weekday}) 지원사업 정보`;
+  const headline = programs.map((program) => storedPostDetail(program.raw_payload)?.headline).find(Boolean);
+  const parts = [header];
+  if (headline) parts.push(`📢 ${headline}`);
+  parts.push(`${RULE}\n📌 오늘의 지원사업 한눈에 보기\n${RULE}`);
+  parts.push(programs.map(overviewEntry).join("\n\n"));
+  parts.push(`${RULE}\n📋 지원사업별 상세 안내\n${RULE}`);
+  parts.push(programs.map(detailEntry).join(`\n\n${RULE}\n\n`));
+  parts.push(RULE);
+  return appendConsultationFooter(parts.join("\n\n"));
+}
+
+/** 예전 짧은 모양. 상세 안내가 없을 때 씁니다. */
+export function formatShortMorningPost(programs: OpenchatProgram[], date: string) {
   // 직원분 글과 같은 머리글입니다 — ✅ 2026. 12. 24.(목) 지원사업 정보
   const weekday = WEEKDAYS[new Date(`${date}T12:00:00+09:00`).getUTCDay()];
   const header = `✅ ${date.replaceAll("-", ". ")}.(${weekday}) 지원사업 정보`;

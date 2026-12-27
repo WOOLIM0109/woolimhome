@@ -65,6 +65,8 @@ export type OpenchatProgram = {
   draft_for: string | null;
   exclusion_reason: string | null;
   review_note: string | null;
+  /** 수집기가 담아 둔 원래 값과, 오전 게시문 상세 안내(postDetail)가 들어 있습니다. */
+  raw_payload?: Record<string, unknown> | null;
   source?: Pick<OpenchatSource, "name" | "category" | "source_key"> | null;
 };
 
