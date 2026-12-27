@@ -1,5 +1,8 @@
+/** 디자인 사업부 칼럼의 분류. 이 분류인지로 컨설팅 칼럼과 디자인 칼럼을 가릅니다. */
+export const DESIGN_COLUMN_CATEGORY = "기획·디자인";
+
 /**
- * 칼럼 분류 아홉 개 (2026-12-22 확정).
+ * 칼럼 분류 열 개. 컨설팅 아홉 개(2026-12-22 확정)와 디자인 한 개(2026-12-28).
  *
  * AI 가 글마다 새 이름을 지어내 51건이 22가지로 흩어졌습니다. 발행된 글은
  * 20261222130000_column_categories_cleanup.sql 로 묶었고, 앞으로 쓰는 글은
@@ -15,7 +18,11 @@ export const COLUMN_CATEGORIES = [
   "제조·현장",
   "재무·자금운용",
   "창업·법인설립",
+  DESIGN_COLUMN_CATEGORY,
 ] as const;
+
+/** AI 가 컨설팅 칼럼에 고를 수 있는 분류. 디자인 칼럼은 고르지 않고 정해 넣습니다. */
+export const CONSULTING_COLUMN_CATEGORIES = COLUMN_CATEGORIES.filter((item) => item !== DESIGN_COLUMN_CATEGORY);
 
 export type ColumnCategory = (typeof COLUMN_CATEGORIES)[number];
 
@@ -40,10 +47,10 @@ const BY_FAMILY: Record<string, ColumnCategory> = {
 
 const flat = (value: string) => value.replace(/[\s·ㆍ・,/]/g, "");
 
-/** 언제나 아홉 개 중 하나를 돌려줍니다. 비어 있으면 화면에 「Column」이 나옵니다. */
+/** 언제나 컨설팅 분류 아홉 개 중 하나를 돌려줍니다. 비어 있으면 화면에 「Column」이 나옵니다. */
 export function columnCategory(value: unknown, topicFamily?: string | null): ColumnCategory {
   const name = typeof value === "string" ? flat(value) : "";
-  return COLUMN_CATEGORIES.find((item) => flat(item) === name)
+  return CONSULTING_COLUMN_CATEGORIES.find((item) => flat(item) === name)
     || BY_FAMILY[topicFamily || ""]
     || "경영전략·조직";
 }

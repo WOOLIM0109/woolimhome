@@ -8,6 +8,7 @@ import {
 } from "../content-ops/search-intent.ts";
 import { friendlyStyleIssues } from "../content-ops/editorial-style.ts";
 import { SCREENING_RULE } from "../content-ops/screening-claims.ts";
+import type { ColumnBrand } from "./brands.ts";
 import type { ColumnTopicPlan } from "./topic-plan.ts";
 
 /**
@@ -33,6 +34,14 @@ type Order = { name: string; order: string[] };
 const MANAGEMENT: Order = {
   name: "경영 판단",
   order: ["질문에 대한 답", "흔히 잘못 판단하는 곳", "판단 기준", "바로 해 볼 일"],
+};
+
+/** 결과물이 정해지지 않은 디자인 주제는 「만드는 법」 순서로 씁니다. */
+const DESIGN_ORDER: Record<string, Order> = {
+  "회사소개서·브로슈어": WRITING_RULES.companyProfile,
+  "제안서·기획서": WRITING_RULES.proposal,
+  "IR·투자 자료": WRITING_RULES.ir,
+  "리플렛·전단·팸플릿": WRITING_RULES.catalog,
 };
 
 /** 블로그와 겹치는 주제군은 블로그 순서를 그대로 씁니다. 여기 없는 주제군은 「경영 판단」입니다. */
@@ -64,8 +73,10 @@ export const COLUMN_THIN_BODY_CHARS = 1800;
 /** 이보다 짧으면 글이 끊겼거나 비어 온 것으로 봅니다. 분량 목표가 아닙니다. */
 export const COLUMN_BROKEN_BODY_CHARS = 800;
 
-export function columnWritingFrom(plan: ColumnTopicPlan | null): ColumnWriting {
-  const { name, order } = ORDER_BY_FAMILY[plan?.topicFamily || ""] || MANAGEMENT;
+export function columnWritingFrom(plan: ColumnTopicPlan | null, brand: ColumnBrand = "consulting"): ColumnWriting {
+  const { name, order } = (brand === "design"
+    ? DESIGN_ORDER[plan?.topicFamily || ""] || WRITING_RULES.howTo
+    : ORDER_BY_FAMILY[plan?.topicFamily || ""] || MANAGEMENT) as Order;
   return {
     version: WRITING_VERSION,
     name,

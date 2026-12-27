@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { ChannelCounts } from "@/lib/admin-brands";
 import { BRANDS } from "@/lib/admin-brands";
+import { columnBrandOf } from "@/lib/columns/brands";
 import { authenticatedAdmin, contentAdmin } from "@/lib/content-ops/data";
 import { REVIEW_QUEUE_STATUS } from "@/lib/content-ops/work-queue-view";
 
@@ -16,7 +17,7 @@ export async function GET() {
   const db = contentAdmin();
   const [reviews, columns, social] = await Promise.all([
     db.from("content_work_items").select("channel,review_note").eq("status", REVIEW_QUEUE_STATUS),
-    db.from("column_posts").select("id", { count: "exact", head: true }).eq("published", false),
+    db.from("column_posts").select("category").eq("published", false),
     db.from("content_reuse_drafts").select("channel,work_item_id,content_work_items!inner(channel)").in("channel", ["instagram", "threads"]),
   ]);
   const error = reviews.error || columns.error || social.error;
@@ -38,8 +39,8 @@ export async function GET() {
       counts[`${brand.id}/${channel}`] = { review: 0, made };
     }
   }
-  // 디자인 분류가 생기기 전까지 칼럼은 모두 컨설팅 것입니다.
-  counts["consulting/column"] = { review: columns.count || 0 };
-  counts["design/column"] = { review: 0 };
+  for (const brand of ["consulting", "design"] as const) {
+    counts[`${brand}/column`] = { review: (columns.data || []).filter((row) => columnBrandOf(row.category) === brand).length };
+  }
   return NextResponse.json({ counts }, { headers: HEADERS });
 }

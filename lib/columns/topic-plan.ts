@@ -1,5 +1,6 @@
 import { CONSULTING_TOPIC_FAMILIES } from "../content-ops/config.ts";
 import {
+  DESIGN_TOPIC_FAMILIES,
   topicRotationRules,
   underusedFamilies as rotateFamilies,
 } from "../content-ops/topic-rotation.ts";
@@ -51,7 +52,7 @@ export function familyOfPost(post: {
 }): string | null {
   const planned = (post.generation_metadata as { topicPlan?: { topicFamily?: unknown } } | null)
     ?.topicPlan?.topicFamily;
-  if (typeof planned === "string" && COLUMN_TOPIC_FAMILIES.includes(planned)) return planned;
+  if (typeof planned === "string" && (COLUMN_TOPIC_FAMILIES.includes(planned) || DESIGN_TOPIC_FAMILIES.includes(planned))) return planned;
 
   const haystack = [post.title, post.category, ...(post.tags || [])]
     .filter((value): value is string => typeof value === "string")
@@ -74,8 +75,9 @@ export function familyOfPost(post: {
 export function underusedFamilies(
   posts: Parameters<typeof familyOfPost>[0][],
   limit = 6,
+  families: readonly string[] = COLUMN_TOPIC_FAMILIES,
 ) {
-  return rotateFamilies(posts.map(familyOfPost), COLUMN_TOPIC_FAMILIES, limit);
+  return rotateFamilies(posts.map(familyOfPost), families, limit);
 }
 
 /**
@@ -248,6 +250,7 @@ export function columnTopicPlanningRules({
   feedTitles,
   topicHint,
   intentRules = "",
+  brandRules = "",
 }: {
   families: string[];
   recent: ReturnType<typeof recentColumnSummary>;
@@ -256,6 +259,8 @@ export function columnTopicPlanningRules({
   topicHint?: string | null;
   /** 새 글쓰기 기준에서 함께 정할 것(검색어·질문·꼭 답할 것). */
   intentRules?: string;
+  /** 디자인 칼럼처럼 사업부에 따라 더 지킬 것. */
+  brandRules?: string;
 }) {
   /*
    * 사람이 주제를 적었으면 그것이 먼저입니다.
@@ -283,6 +288,7 @@ ${topicHint}
 
 [최근 칼럼 — 참고만 한다. 겹친다고 주제를 바꾸지 않는다]
 ${JSON.stringify(recent.slice(0, 10))}
+${brandRules}
 ${intentRules}
 
 candidates 에 후보 1개만 담은 JSON 객체를 반환한다.`;
@@ -305,6 +311,7 @@ ${JSON.stringify(recent)}
 
 [오늘 공식 자료에 올라온 것 — 참고만 한다. 여기서 주제를 그대로 베끼지 않는다]
 ${JSON.stringify(feedTitles.slice(0, 20))}
+${brandRules}
 ${intentRules}
 
 JSON 객체 하나만 반환한다.`;

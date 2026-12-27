@@ -24,6 +24,7 @@ export async function POST(request: Request) {
       // 주제 기획 1 + 조사 1 + 작성 1 + 응답 실패 시 1 + 분량 미달 시 1 + 문체 2 + 사실 재확인 1 + 앞뒤 확인 1
       plannedCalls: 9,
     }, () => generateColumn({
+      brand: body.brand === "design" ? "design" : "consulting",
       topicHint: typeof body.topicHint === "string" ? body.topicHint.trim() : undefined,
       sourceUrls: Array.isArray(body.sourceUrls) ? body.sourceUrls : [],
       createdBy: user.email!,

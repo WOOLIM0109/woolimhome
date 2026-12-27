@@ -49,9 +49,8 @@ export const CONSULTING_TOPIC_FAMILIES = [
 ];
 
 export const EDITORIAL_SLOTS: EditorialSlot[] = [
-  { key: "home-tue", channel: "homepage", format: "informational", weekday: 2, hour: 10, label: "정보형 칼럼" },
-  { key: "home-thu", channel: "homepage", format: "column", weekday: 4, hour: 10, label: "하이브리드 칼럼" },
-  { key: "home-sat", channel: "homepage", format: "authority", weekday: 6, hour: 10, label: "격주 노하우 칼럼" },
+  { key: "home-tue", channel: "homepage", format: "informational", weekday: 2, hour: 10, label: "컨설팅 칼럼" },
+  { key: "home-thu", channel: "homepage", format: "column", weekday: 4, hour: 10, label: "디자인 칼럼" },
   { key: "consult-mon", channel: "naver_consulting", format: "informational", weekday: 1, hour: 10, label: "정보형" },
   { key: "consult-tue", channel: "naver_consulting", format: "authority", weekday: 2, hour: 10, label: "울림 콘텐츠형" },
   { key: "consult-wed", channel: "naver_consulting", format: "informational", weekday: 3, hour: 10, label: "정보형" },
