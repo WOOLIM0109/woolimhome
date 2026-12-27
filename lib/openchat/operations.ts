@@ -233,6 +233,7 @@ async function queueMorningPrograms(date: string) {
     .eq("draft_for", date)
     .eq("status", "deferred");
   if (carryError) throw new Error(carryError.message);
+  const retired = await retireExpiredQueued();
 
   const limit = morningProgramLimit();
   const { count: carried, error: carriedError } = await admin.from("openchat_programs")
@@ -251,7 +252,7 @@ async function queueMorningPrograms(date: string) {
     .limit(300);
   if (poolError) throw new Error(poolError.message);
 
-  const { picked, skippedNoApplicant } = pickQueueCandidates(pool || [], {
+  const { picked, skippedNoApplicant, skippedNotSupport } = pickQueueCandidates(pool || [], {
     now: Date.now(), limit, carried: carried || 0,
   });
   if (picked.length) {
@@ -267,7 +268,9 @@ async function queueMorningPrograms(date: string) {
     pool: (pool || []).length,
     carried: carried || 0,
     queued: picked.length,
+    retiredExpired: retired,
     skippedNoApplicant,
+    skippedNotSupport,
     dailyLimit: trimmed,
     condensed,
   };
@@ -513,8 +516,28 @@ async function condenseDailyPrograms(date: string) {
   }
 }
 
+/**
+ * 줄에 서 있거나 이월된 공고 중 마감이 지난 것을 내려놓습니다.
+ *
+ * 2026-12-28 이월 배포글 5건이 모두 12/1~12/18 마감이었습니다.
+ * 이월할 때 마감을 다시 보지 않아, 지난 공고가 날마다 다음 날로 넘어갔습니다.
+ * 마감이 지난 공고는 공고 매칭에서도 이미 빠지므로 '접수 마감' 으로 둡니다.
+ */
+async function retireExpiredQueued() {
+  // 이월된 공고는 draft_for 가 다음 영업일이라, 날짜로 좁히지 않고 줄에 선 것 전부를 봅니다.
+  const { data, error } = await createAdminClient().from("openchat_programs")
+    .update({ status: "excluded", exclusion_reason: "접수 마감", updated_at: new Date().toISOString() })
+    .not("draft_for", "is", null)
+    .in("status", ["collected", "review_required", "deferred"])
+    .lt("deadline_at", new Date().toISOString())
+    .select("id");
+  if (error) throw new Error(error.message);
+  return data?.length || 0;
+}
+
 async function finalizeMorningCutoff(date: string) {
   const admin = createAdminClient();
+  await retireExpiredQueued();
   const carryDate = await nextBusinessDay(date);
   const { data, error } = await admin.from("openchat_programs")
     .update({ status: "deferred", draft_for: carryDate, updated_at: new Date().toISOString() })
