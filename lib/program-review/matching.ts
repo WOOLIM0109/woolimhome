@@ -2,6 +2,8 @@ import type { Requirements } from "./requirements";
 import type { MatchProfile } from "./profiles";
 import { isNationwideSource, mentionsBroadRegion, regionsNameAPlace } from "./daily-scope.ts";
 import { resolvePlace, titlePlace, type Place } from "./region-places.ts";
+import type { FieldMapping } from "./field-mapping.ts";
+import { fieldCodeName, fieldVerdict } from "./field-verdict.ts";
 
 export type ProgramMatch = {
   targetKind: MatchProfile["targetKind"];
@@ -29,6 +31,14 @@ export type MatchOptions = {
    * 규칙 ③ 을 쓰지 않는다.
    */
   programRegions?: readonly (string | null)[] | null;
+  /**
+   * 분야 트리로 옮긴 결과 (2단계, 2026-12-28). `field-verdict.ts` 참고.
+   * 공고 것과 그 회사 것이 **둘 다** 지금 문구로 옮겨져 있을 때만 쓴다. 하나라도 없으면 예전 낱말 맞대기.
+   */
+  fieldMappings?: {
+    program: FieldMapping | null;
+    company: (profile: MatchProfile) => FieldMapping | null;
+  } | null;
 };
 export type RankedProgramMatch = ProgramMatch & { programId: string };
 // 6: 1단계 규칙 ①~⑥ (2026-12-08). 인증으로 탈락시키지 않고, 빈 인증 목록을
@@ -556,7 +566,21 @@ export function matchProgram(requirements: Requirements, profiles: MatchProfile[
     // 빈칸을 부적합으로 쓰지 않는다 — 공고가 분야를 안 적었거나 우리 아이템이
     // 비어 있으면 제외하지 않는다. 1차 수정 때 그 실수로 고객마다 같은 추천이 나왔다.
     const fields = list(requirements, "support_fields");
-    if (fields) {
+    const programCodes = options.fieldMappings?.program ?? null;
+    const companyCodes = programCodes ? options.fieldMappings!.company(profile) : null;
+    if (programCodes && companyCodes) {
+      // ★ 2단계 (2026-12-28). 트리 코드끼리 맞댄다. 제외 조건은 예전과 같다 —
+      //   분야가 자격이라고 공고에 적혀 있고 분야 칸 전부에 근거가 있을 때만.
+      const required = Boolean(fields) && requirements.support_field_required === true
+        && hasEvidence(requirements, "support_field_required");
+      const result = fieldVerdict(programCodes, companyCodes, required);
+      const names = (codes: string[]) => codes.map(fieldCodeName).join(", ");
+      if (result?.kind === "hit") positives.push(`확인된 분야 일치: ${names(result.codes)}`);
+      else if (result?.kind === "excluded") mismatches.push(`공고 분야와 불일치: ${names(result.codes)} (우리 사업과 무관)`);
+      else if (result?.kind === "check") unknowns.push(`분야 일치 여부는 정독 확인 필요: 공고 분야 ${names(result.codes)}`);
+      else if (result?.kind === "no_company_fields") unknowns.push("분야 비교 정보 부족: 우리 아이템 분야 확인 필요");
+    }
+    else if (fields) {
       const ourFields = (profile.itemFields ?? []).filter((value) => value.trim());
       const notOurFields = (profile.itemNotFields ?? []).filter((value) => value.trim());
       const hit = ourFields.find((ours) => fields.some((theirs) => fieldMatches(ours, theirs)));

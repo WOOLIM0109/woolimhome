@@ -6,6 +6,7 @@ import { buildRequirementInput, normalizeRequirements, requirementsPrompt, REQUI
 import { generateRequirementResponse, RequirementGenerationError, REQUIREMENTS_RESPONSE_MAX_TOKENS } from "./requirements-generation";
 import { loadMatchProfilesSnapshot, MatchProfilesError } from "./profiles-run";
 import { matchProgram } from "./matching";
+import { fieldMappingsForRun, loadFieldMappingStore, type FieldMappingStore } from "./field-verdict";
 import { withReviewJob } from "./jobs";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -218,7 +219,7 @@ export async function runRequirementsTask(options: Options = {}) {
       ? Math.max(1, Math.min(Math.floor(options.limit), 100)) : 100;
     const summary = { date, profiles: 0, queued: 0, scopeProgramCount: options.recoveryProgramId ? 1 : options.programIds?.length ?? 0,
       considered: 0, extracted: 0, reused: 0, restored: 0, matched: 0,
-      bodyOnly: 0, bodyOnlyFailed: 0, bodyOnlyLookupFailed: false,
+      bodyOnly: 0, bodyOnlyFailed: 0, bodyOnlyLookupFailed: false, fieldMappingsSkipped: false,
       failed: 0, alreadyAttempted: 0, recoveryRefused: 0, budgetSkipped: 0, refreshPending: false, stoppedForTime: false,
       ready: 0, remaining: 0, eligible: 0, withText: 0, waitingAttachments: 0,
       requirementsExtracted: 0, requirementsFailed: 0, pendingInputChars: 0 };
@@ -248,6 +249,11 @@ export async function runRequirementsTask(options: Options = {}) {
       throw new Error("고객 프로필을 확인하지 못해 요건 추출·매칭을 보류했습니다.");
     }
     summary.profiles = profiles.length;
+    // 분야 트리로 옮긴 결과 (2단계). 못 읽은 날에도 판정은 한다 — 분야만 예전 낱말 맞대기로.
+    let fieldStore: FieldMappingStore | null = null;
+    try { fieldStore = await loadFieldMappingStore(admin); }
+    catch { summary.fieldMappingsSkipped = true; }
+    const fieldMappingsOf = fieldMappingsForRun(fieldStore, profiles);
     let programs: Program[];
     if (options.recoveryProgramId) {
       const { data, error } = await admin.from("openchat_programs").select("id,status,deadline_at,created_at")
@@ -307,7 +313,8 @@ export async function runRequirementsTask(options: Options = {}) {
           matchProgram(existing.requirements as Requirements, profiles,
             { now: new Date(clock()), programDeadlineAt: current.data.deadline_at,
               sourceCategory: sourceCategory(current.data), programTitle: title(current.data),
-        programRegions: programRegions(current.data) }),
+        programRegions: programRegions(current.data),
+              fieldMappings: fieldMappingsOf(program.id, title(current.data), existing.requirements as Requirements) }),
           existing.source_complete !== false, existing.input_truncated === true);
         const { error: matchError } = await admin.rpc("save_openchat_program_matches", {
           p_program_id: program.id, p_review_date: date, p_input_hash: existing.input_hash, p_matches: matches,
@@ -604,7 +611,8 @@ export async function runRequirementsTask(options: Options = {}) {
         matchProgram(requirements, profiles,
         { now: new Date(clock()), programDeadlineAt: current.data.deadline_at,
           sourceCategory: sourceCategory(current.data), programTitle: title(current.data),
-        programRegions: programRegions(current.data) }),
+        programRegions: programRegions(current.data),
+          fieldMappings: fieldMappingsOf(program.id, title(current.data), requirements) }),
         matchComplete, matchTruncated);
       const { error: matchError } = await admin.rpc("save_openchat_program_matches", {
         p_program_id: program.id, p_review_date: date, p_input_hash: matchHash, p_matches: matches,
