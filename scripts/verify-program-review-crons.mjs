@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 const BASELINE = [
   ["/api/cron/openchat/attachments", "10,40 23 * * 0-4"],
   ["/api/cron/openchat/attachments", "10 0 * * 1-5"],
-  ["/api/cron/columns", "17 1 * * 2,4,6"],
+  ["/api/cron/columns", "17 1 * * 2,4"],
   // 2026-12-25: 다음 달 준비(검색량·주제표 초안·인터뷰 질문지). 매일 새벽 3시 40분.
   ["/api/cron/planner", "40 18 * * *"],
   ["/api/cron/content-operations", "7 * * * *"],
