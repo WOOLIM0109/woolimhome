@@ -1,7 +1,8 @@
 /**
  * 관리자 왼쪽 메뉴의 묶음과 즐겨찾기 규칙.
  *
- * 메뉴가 15개로 늘어 한 줄로 늘어놓으면 찾기가 어려웠습니다(2026-12-22 대표).
+ * 브랜드가 위, 채널이 그 아래입니다(2026-12-27 대표). 어느 브랜드에도 속하지 않는
+ * 화면은 「함께 쓰는 메뉴」에 모읍니다.
  * 묶음은 모두에게 같게 둡니다. 직원 매뉴얼이 이 순서를 따라가야 하기 때문입니다.
  * 즐겨찾기는 사람마다 다르게, 그 브라우저에만 저장합니다.
  *
@@ -9,64 +10,63 @@
  * 리액트를 쓰지 않습니다.
  */
 
-export type NavItem = { href: string; label: string };
-export type NavGroup = { id: string; label: string; items: NavItem[] };
+import { BRANDS, CHANNEL_LABELS, channelHref } from "./admin-brands.ts";
+
+/** full 은 묶음 밖(즐겨찾기, 좁은 화면)에서 쓰는 이름입니다. 「블로그」만으로는 어느 브랜드인지 모릅니다. */
+export type NavItem = { href: string; label: string; full?: string };
+export type NavGroup = { id: string; label: string; items: NavItem[]; soon?: boolean };
+
+const brandGroups: NavGroup[] = BRANDS.map((brand) => ({
+  id: brand.id,
+  label: brand.label,
+  soon: !brand.open,
+  items: brand.channels.map((channel) => ({
+    href: channelHref(brand.id, channel),
+    label: CHANNEL_LABELS[channel],
+    full: `${brand.short} ${CHANNEL_LABELS[channel]}`,
+  })),
+}));
 
 export const NAV_GROUPS: NavGroup[] = [
   {
     id: "overview",
     label: "한눈에",
-    items: [{ href: "/admin", label: "전체 현황" }],
-  },
-  {
-    id: "prepare",
-    label: "글 준비",
     items: [
-      { href: "/admin/planner", label: "콘텐츠 편성" },
-      { href: "/admin/sources", label: "주제·자료 수집" },
-      // 세 채널이 함께 쓰는 자료실입니다. 칼럼 하위에 두면 칼럼 전용처럼 보입니다.
-      { href: "/admin/knowledge", label: "노하우 자료실" },
-    ],
-  },
-  {
-    id: "channels",
-    label: "채널",
-    items: [
-      { href: "/admin/naver-consulting", label: "컨설팅 블로그" },
-      { href: "/admin/naver-design", label: "디자인 블로그" },
-      { href: "/admin/columns", label: "홈페이지 칼럼" },
-      { href: "/admin/openchat", label: "오픈채팅 자동배포" },
-    ],
-  },
-  {
-    id: "publish",
-    label: "확인·발행",
-    items: [
+      { href: "/admin", label: "전체 현황" },
       { href: "/admin/reviews", label: "검토 요청" },
       { href: "/admin/schedule", label: "발행 일정" },
-      { href: "/admin/reuse", label: "다시 쓰기" },
     ],
   },
+  ...brandGroups,
   {
-    id: "results",
-    label: "공고·성과",
+    id: "shared",
+    label: "함께 쓰는 메뉴",
     items: [
+      // 한 달 편성은 두 블로그를 한꺼번에 올리고 승인합니다. 그래서 채널 밖에도 둡니다.
+      { href: "/admin/planner", label: "콘텐츠 편성" },
+      { href: "/admin/sources", label: "주제·자료 수집" },
+      { href: "/admin/knowledge", label: "노하우 자료실" },
       { href: "/admin/program-review", label: "공고 검토" },
-      { href: "/admin/inquiries", label: "문의 온 곳" },
       { href: "/admin/keywords", label: "검색어 보고서" },
+      { href: "/admin/inquiries", label: "문의 온 곳" },
+      { href: "/admin/openchat", label: "오픈채팅 자동배포" },
+      { href: "/partner", label: "외주 포스팅 작업실" },
       { href: "/admin/bot-traffic", label: "봇 트래픽" },
-    ],
-  },
-  {
-    id: "manage",
-    label: "관리",
-    items: [
       { href: "/admin/editorial-maintenance", label: "AI 비용 보호" },
       { href: "/admin/retention", label: "데이터 정리" },
-      { href: "/partner", label: "외주 포스팅 작업실" },
     ],
   },
 ];
+
+/**
+ * 메뉴에서 자리를 옮긴 예전 주소. 메일과 알림, 즐겨찾기에 남아 있어 계속 열립니다.
+ * 그 화면을 볼 때도 새 자리의 메뉴가 켜지고, 즐겨찾기도 새 자리로 이어집니다.
+ */
+const MOVED: Record<string, string> = {
+  "/admin/naver-design": channelHref("design", "blog"),
+  "/admin/naver-consulting": channelHref("consulting", "blog"),
+  "/admin/columns": channelHref("consulting", "column"),
+};
 
 export const NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((group) => group.items);
 
@@ -75,7 +75,8 @@ export const MAX_FAVORITES = 6;
 
 export function isActive(pathname: string, href: string) {
   if (href === "/admin") return pathname === href;
-  return pathname === href || pathname.startsWith(`${href}/`);
+  const under = (base: string) => pathname === base || pathname.startsWith(`${base}/`);
+  return under(href) || Object.entries(MOVED).some(([before, after]) => after === href && under(before));
 }
 
 /** 지금 보는 화면이 든 묶음. 그 묶음은 접혀 있어도 펼쳐 보여 줍니다. */
@@ -98,7 +99,8 @@ export function parseFavorites(raw: string | null): string[] {
   if (!Array.isArray(value)) return [];
   const known = new Set(NAV_ITEMS.map((item) => item.href));
   const result: string[] = [];
-  for (const href of value) {
+  for (const saved of value) {
+    const href = typeof saved === "string" ? MOVED[saved] ?? saved : saved;
     if (typeof href === "string" && known.has(href) && !result.includes(href)) result.push(href);
   }
   return result.slice(0, MAX_FAVORITES);

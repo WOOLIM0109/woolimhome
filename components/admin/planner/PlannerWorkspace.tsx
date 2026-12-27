@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { monthLabel } from "@/lib/planner/labels";
+import type { BlogChannel } from "@/lib/planner/types";
 import type { PlannerState } from "@/lib/planner/store";
 import WritingPanel from "./WritingPanel";
 import PlannerView from "./PlannerView";
@@ -16,7 +17,7 @@ async function read(response: Response): Promise<Loaded> {
   return data as Loaded;
 }
 
-export default function PlannerWorkspace() {
+export default function PlannerWorkspace({ blog }: { blog?: BlogChannel }) {
   const [state, setState] = useState<Loaded | null>(null);
   const [role, setRole] = useState<PlannerRole | null>(null);
   const [error, setError] = useState("");
@@ -115,6 +116,7 @@ export default function PlannerWorkspace() {
         plan={state.plan}
         keywords={state.keywords}
         live
+        blog={blog}
         writingPanel={<WritingPanel />}
         handlers={{
           onToggle: (id) => act("toggle-pick", { id }),

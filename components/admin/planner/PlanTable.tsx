@@ -129,6 +129,7 @@ export default function PlanTable({
   onApprove,
   onReturn,
   live = false,
+  blog,
 }: {
   plan: MonthlyPlan;
   keywords: PlannerKeyword[];
@@ -140,6 +141,7 @@ export default function PlanTable({
   onApprove: () => void;
   onReturn: (note: string) => void;
   live?: boolean;
+  blog?: BlogChannel;
 }) {
   const [images, setImages] = useState<Record<string, PlanImageView[]>>({});
   const imageTopicKey = live ? [...new Set([...plan.draft, ...plan.approved].map((topic) => topic.id))].sort().join(",") : "";
@@ -176,7 +178,7 @@ export default function PlanTable({
       .then((payload: { notes: Record<string, string> }) => { if (!cancelled) setNotes(payload.notes || {}); });
     return () => { cancelled = true; };
   }, [imageTopicKey]);
-  const [filter, setFilter] = useState<BlogChannel | "all">("all");
+  const [filter, setFilter] = useState<BlogChannel | "all">(blog ?? "all");
   const [editingId, setEditingId] = useState<string | null>(null);
   const editable = role === "staff" && plan.stage === "staff";
   const reviewing = role === "owner" && plan.stage === "owner";
