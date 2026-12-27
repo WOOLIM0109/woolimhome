@@ -1,6 +1,7 @@
 import type { Requirements } from "./requirements";
 import type { MatchProfile } from "./profiles";
 import { isNationwideSource, mentionsBroadRegion, regionsNameAPlace } from "./daily-scope.ts";
+import { resolvePlace, titlePlace, type Place } from "./region-places.ts";
 
 export type ProgramMatch = {
   targetKind: MatchProfile["targetKind"];
@@ -133,6 +134,16 @@ function businessTypes(value: string) {
   else if (text.includes("소기업")) { out.add("소기업"); out.add("중소기업"); }
   if (text.includes("중기업")) { out.add("중기업"); out.add("중소기업"); }
   return out;
+}
+
+/** 회사 위치를 시·도(와 구·군)로. 읽지 못하면 null. */
+function companyPlace(value: string | null) {
+  const place = resolvePlace(value);
+  if (place && place !== "nationwide" && place !== "relative" && place.provinces.length === 1) {
+    return { province: place.provinces[0], district: place.district };
+  }
+  const broad = region(value);
+  return broad && broad.name !== "전국" ? { province: broad.name, district: null } : null;
 }
 
 function institutionOnly(value: string) {
@@ -352,6 +363,31 @@ export function matchProgram(requirements: Requirements, profiles: MatchProfile[
       const location = region(profile.region);
       return location && location.name !== "전국" && !allowedRegions.has(location.name);
     }));
+  // ── 지역 2차 (2026-12-28) ──────────────────────────────────────────
+  // 12-24 실측: 부산 회사 한 곳 기준 공고 603건 중 225건이 지역 때문에 '확인 필요' 였고,
+  // 다른 시·도 공고 31건이 '조건부 후보' 로 올라가 있었다. 세 가지를 더한다.
+  //   ① 위치 문구 — 「경기도 소재 중소기업」·「대구시에 주소와 사업장을 둔」처럼 근거 문장이 회사 위치를 말하면
+  //      '소재 기업만' 같은 글자가 없어도 제한으로 본다.
+  //   ② 시·군·구 이름표 (`region-places.ts`) — 「부천소재」·「칠곡군」을 시·도로 바꾼다. '관내' 는 제목의 [지역].
+  //   ③ 제목의 [지역] — 지역 문장을 못 뽑은 공고라도 제목이 「[경기] 용인시 …」면 경기 공고로 본다 (대표님 결정 12-27).
+  // 예외 문구(이전·예정·제외·타지역 …)가 있으면 예전처럼 사람에게 넘긴다.
+  const titleArea = titlePlace(options.programTitle);
+  const places = regions?.map((value) => {
+    const place = resolvePlace(value);
+    return place === "relative" ? titleArea : place;
+  });
+  const placeException = /이전|전입|지점|예정|제외|일부|무관|관계없이|상관없이|불문|아니어도|제한\s*없|필수[\s\S]{0,20}아니|타\s*지역|외\s*지역|외\s*소재|(?:으로|로)\s*(?:사업장|본사|본점)/.test(regionEvidence);
+  const placesKnown = Boolean(places?.length && places.every((place) => place !== null) && !placeException);
+  const allowedProvinces = new Set(placesKnown
+    ? places!.flatMap((place) => place === "nationwide" ? ["전국"] : (place as Place).provinces) : []);
+  // 시설 주소(「센터주소 : 경남 양산시 …」)는 회사 위치 제한이 아니다 — 입주하러 옮겨 오면 된다.
+  const facilityAddress = /센터\s*주소|(?:소재지|위치|주소)\s*[:：]/.test(regionEvidence);
+  const locationWording = !facilityAddress
+    && /소재|사업장|본사|본점|공장|주소|거주|관내|도내|내에|內|관할|일\s*것/.test(regionEvidence);
+  // 제목의 [지역]과 지역 칸이 같은 곳을 말하면 그 지자체의 공고다.
+  const titleAgrees = Boolean(titleArea && allowedProvinces.size
+    && [...allowedProvinces].every((name) => titleArea.provinces.includes(name)));
+  const placeExclusive = placesKnown && (exclusiveRegion || locationWording || titleAgrees);
   const targetEvidence = types?.map((_, index) => requirements.evidence![`target_types.${index}`]).join(" ") || "";
   const allInstitutions = Boolean(types?.length && types.every(institutionOnly)
     && !/기업|창업|소상공인|사업자|협약|컨소시엄|공동|주관|참여/.test(targetEvidence));
@@ -402,8 +438,35 @@ export function matchProgram(requirements: Requirements, profiles: MatchProfile[
       //   나간다.** 부산 회사에 경기 공고가 가는 것을 막으려고 둔 잠금이다.
       positives.push("확인된 지역 일치: 전국 대상");
     }
+    else if (!regions && titleArea) {
+      // ③ 제목의 [지역]. 원문 문장이 아니라 제목 근거라 이유에 그렇게 적는다.
+      const home = companyPlace(profile.region);
+      const label = `[${titleArea.provinces.join("ㆍ")}]`;
+      if (!home) unknowns.push("지역 세부 요건 또는 대상 지역 정보 부족");
+      else if (!titleArea.provinces.includes(home.province)) mismatches.push(`공고 제목의 지역 ${label}과 대상 지역 불일치`);
+      else if (!titleArea.district || titleArea.district === home.district) positives.push(`확인된 지역 일치: ${home.province}`);
+      else unknowns.push(`구·군 단위 지역 요건 확인 필요: ${titleArea.district}`);
+    }
     else if (!regions) unknowns.push("공고 지역 요건의 확정 근거 정보 부족");
     else if (simpleRegion && allowedRegions.has("전국")) positives.push("확인된 지역 일치: 전국 대상");
+    else if (placesKnown && !allowedProvinces.has("전국") && companyPlace(profile.region)
+      && !allowedProvinces.has(companyPlace(profile.region)!.province)) {
+      // ①② 다른 시·도. 위치 문구나 제목이 받쳐 주면 제외, 아니면 예전처럼 확인.
+      if (allRegionsMismatch) { /* 위에서 이미 제외 */ }
+      else if (placeExclusive) mismatches.push("원문의 명시된 소재지 제한과 확인된 대상 지역 불일치");
+      else unknowns.push("지역 요건 추가 확인 필요: 대상 전원의 불일치가 확정되지 않음");
+    }
+    else if (placesKnown && !simpleRegion && companyPlace(profile.region)) {
+      // ② 같은 시·도 안의 시·군·구 공고. 구·군이 하나라도 적혀 있으면 그 구·군 공고다 —
+      //   「부산광역시 기장군 수산자원연구센터 공고」처럼 시·도 칸은 낸 곳일 때가 많다. 회사 구·군이 같을 때만 일치.
+      const home = companyPlace(profile.region)!;
+      const own = places!.filter((place): place is Place => place !== "nationwide" && place!.provinces.includes(home.province));
+      const district = own.find((place) => place.district)?.district;
+      if (district ? Boolean(home.district) && own.some((place) => place.district === home.district) : own.length > 0) {
+        positives.push(`확인된 지역 일치: ${home.province}`);
+      }
+      else unknowns.push(`구·군 단위 지역 요건 확인 필요: ${district}`);
+    }
     else if (!simpleRegion || !region(profile.region)) unknowns.push("지역 세부 요건 또는 대상 지역 정보 부족");
     else if (!allowedRegions.has("전국") && !allowedRegions.has(region(profile.region)!.name) && !allRegionsMismatch) {
       unknowns.push("지역 요건 추가 확인 필요: 대상 전원의 불일치가 확정되지 않음");
