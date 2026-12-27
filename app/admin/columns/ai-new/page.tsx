@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { use, useState } from "react";
 import { Bot, Loader2, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useAccess } from "@/hooks/useAccess";
+import { channelHref } from "@/lib/admin-brands";
 
 type Result = {
   post?: { id: string; title: string };
@@ -22,7 +23,8 @@ type Result = {
   error?: string;
 };
 
-export default function AiNewColumnPage() {
+export default function AiNewColumnPage({ searchParams }: { searchParams: Promise<{ brand?: string }> }) {
+  const design = use(searchParams).brand === "design";
   const { user, loading: authLoading } = useAuth();
   const access = useAccess(user?.email);
   const loading = authLoading || (Boolean(user) && access.loading);
@@ -39,6 +41,7 @@ export default function AiNewColumnPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          brand: design ? "design" : "consulting",
           topicHint: topicHint.trim() || undefined,
           sourceUrls: sourceUrls.split("\n").map((value) => value.trim()).filter(Boolean),
         }),
@@ -58,8 +61,8 @@ export default function AiNewColumnPage() {
 
   return (
     <Page>
-      <Link href="/admin/columns" className="text-sm text-[var(--muted)]">← 칼럼 관리</Link>
-      <h1 className="mt-5 text-3xl font-bold">AI 칼럼 초안</h1>
+      <Link href={channelHref(design ? "design" : "consulting", "column", "write")} className="text-sm text-[var(--muted)]">← 칼럼 관리</Link>
+      <h1 className="mt-5 text-3xl font-bold">AI 칼럼 초안 · {design ? "디자인" : "컨설팅"}</h1>
       {/*
         화면 설명은 실제로 하는 일과 같아야 합니다.
         예전에는 중기부 공고에서 주제를 골랐고 그래서 늘 지원사업 이야기만
@@ -67,7 +70,7 @@ export default function AiNewColumnPage() {
         두면 대표님이 "고쳤다는데 화면은 그대로네" 하고 믿을 수 없게 됩니다.
       */}
       <p className="prose-muted mt-3">
-        주제를 비워두면 경영전략·마케팅·재무·인증·수출 등 15개 분야를 돌려 가며,
+        주제를 비워두면 {design ? "회사소개서·제안서·IR 자료·PPT·인쇄물 등 디자인 분야" : "경영전략·마케팅·재무·인증·수출 등 15개 분야"}를 돌려 가며,
         최근 칼럼에서 덜 다룬 쪽으로 주제를 고릅니다. 자료는 그 주제에 맞춰 찾습니다.
       </p>
 
@@ -79,7 +82,7 @@ export default function AiNewColumnPage() {
       <div className="mt-6 space-y-6 rounded-sm border border-[var(--line)] bg-white p-6">
         <label className="block">
           <span className="font-bold">주제 힌트 <span className="font-normal text-[var(--muted)]">(선택)</span></span>
-          <input value={topicHint} onChange={(event) => setTopicHint(event.target.value)} className="mt-2 w-full rounded-sm border border-[var(--line)] px-4 py-3" placeholder="예: 정책자금 상담 전에 기업이 먼저 점검해야 할 것" />
+          <input value={topicHint} onChange={(event) => setTopicHint(event.target.value)} className="mt-2 w-full rounded-sm border border-[var(--line)] px-4 py-3" placeholder={design ? "예: 회사소개서를 맡기기 전에 준비할 자료" : "예: 정책자금 상담 전에 기업이 먼저 점검해야 할 것"} />
           <span className="mt-2 block text-xs text-[var(--muted)]">
             적으시면 그 주제로 씁니다. 비워 두면 아래 분야를 돌려 가며 알아서 고릅니다.
           </span>

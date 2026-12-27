@@ -22,11 +22,12 @@ import {
 import { knowledgeTextForWriting } from "./verification";
 import { unsupportedPremisePrompt, withoutUnverifiedMark } from "@/lib/content-ops/screening-claims";
 import { diagramIssues, diagramsEnabled, stripDiagrams } from "@/lib/content-ops/diagram";
-import { COLUMN_CATEGORIES, columnCategory } from "./categories";
+import { columnFamilies, DESIGN_COLUMN_RULES, type ColumnBrand } from "./brands";
+import { CONSULTING_COLUMN_CATEGORIES, DESIGN_COLUMN_CATEGORY, columnCategory } from "./categories";
 import { normalizeDraft } from "./normalize";
 import { assessNovelty, fingerprintFromGenerated } from "@/lib/content-ops/novelty";
 import { insertSentenceBreaks } from "@/lib/content-ops/sentence-breaks-html";
-import { relevantKnowledgeIds } from "@/lib/content-ops/knowledge-routing";
+import { knowledgeAreasForChannel, relevantKnowledgeIds } from "@/lib/content-ops/knowledge-routing";
 import { loadWritingMode } from "@/lib/content-ops/writing-mode";
 import { policyKnowledgePrompt } from "@/lib/content-ops/policy-knowledge";
 import { runConsistencyCheck } from "@/lib/content-ops/consistency-run";
@@ -233,18 +234,23 @@ async function planColumnTopic({
   feedTitles,
   topicHint,
   keywords,
+  brand,
 }: {
   recentPosts: Parameters<typeof recentColumnSummary>[0];
   feedTitles: string[];
   topicHint?: string | null;
   /** 새 글쓰기 기준이면 옵니다. 이 표에서 검색어를 먼저 고르고 질문과 주제를 정합니다. */
   keywords?: ColumnKeyword[];
+  brand: ColumnBrand;
 }): Promise<ColumnTopicPlan | null> {
   const intentRules = keywords ? columnIntentPlanningRules(keywords) : undefined;
   // 표에 맞는 말이 없는 주제군은 건너뛰므로, 고를 주제군을 넉넉히 줍니다.
-  const families = underusedFamilies(recentPosts, keywords ? 10 : 6);
+  const families = underusedFamilies(recentPosts, keywords ? 10 : 6, columnFamilies(brand));
   const recent = recentColumnSummary(recentPosts, 30);
-  const prompt = columnTopicPlanningRules({ families, recent, feedTitles, topicHint, intentRules });
+  const prompt = columnTopicPlanningRules({
+    families, recent, feedTitles, topicHint, intentRules,
+    brandRules: brand === "design" ? DESIGN_COLUMN_RULES : "",
+  });
   try {
     const { text } = await generateGeminiText({
       parts: [{ text: prompt }],
@@ -272,6 +278,8 @@ async function planColumnTopic({
 }
 
 export async function generateColumn(input: {
+  /** 어느 사업부 칼럼인지. 없으면 컨설팅입니다. */
+  brand?: ColumnBrand;
   topicHint?: string;
   /**
    * 어떤 형식으로 쓸지. 무엇을 쓸지가 아닙니다.
@@ -288,17 +296,19 @@ export async function generateColumn(input: {
   /** 이 시각까지만 씁니다(Date.now() 기준). 모자라면 앞뒤 확인을 건너뛰고 그렇게 적어 둡니다. */
   deadlineAt?: number;
 }) {
+  const brand = input.brand ?? "consulting";
   const deadlineAt = input.deadlineAt || Date.now() + COLUMN_RUN_MS;
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY가 설정되지 않았습니다.");
 
   const admin = createAdminClient();
   const feedTally: FeedTally[] = [];
-  const [{ data: knowledge }, feedSources, supplied, { data: recentPosts }, { mode }] = await Promise.all([
+  const [{ data: approvedKnowledge }, feedSources, supplied, { data: recentPosts }, { mode }] = await Promise.all([
     // 승인 자료를 넉넉히 읽고, 어떤 열두 개를 쓸지는 아래에서 돌아가며 고릅니다.
     admin.from("column_expert_knowledge").select("*").eq("approved", true)
       .order("created_at", { ascending: false }).limit(KNOWLEDGE_POOL_LIMIT),
-    rssCandidates(feedTally),
+    // 중기부 공고는 디자인 칼럼의 근거가 되지 않습니다. 디자인은 주제에 맞춰 검색한 자료만 씁니다.
+    brand === "design" ? [] : rssCandidates(feedTally),
     Promise.all((input.sourceUrls || []).slice(0, 8).map(suppliedCandidate)),
     // 최근에 무엇을 썼는지 알아야 같은 주제를 또 쓰지 않습니다.
     admin.from("column_posts")
@@ -307,7 +317,11 @@ export async function generateColumn(input: {
     // 블로그와 같은 스위치를 봅니다. 「예전 기준으로 되돌리기」를 누르면 칼럼도 함께 돌아갑니다.
     loadWritingMode(),
   ]);
-  const readableKnowledge = (items: NonNullable<typeof knowledge>) => items.map((item) => ({
+  const designAreas: string[] = knowledgeAreasForChannel("naver_design");
+  const knowledge = brand === "design"
+    ? (approvedKnowledge || []).filter((item) => designAreas.includes(item.expertise_area))
+    : approvedKnowledge || [];
+  const readableKnowledge = (items: typeof knowledge) => items.map((item) => ({
     ...item,
     topic: withoutAnsweredKeyword(item.topic),
     raw_text: knowledgeTextForWriting(item.raw_text).slice(0, AI_INPUT_LIMITS.knowledgeRawText),
@@ -316,7 +330,7 @@ export async function generateColumn(input: {
     differentiator: knowledgeTextForWriting(item.differentiator),
   }));
   const baseCandidates = [...supplied.filter((item): item is Candidate => Boolean(item)), ...feedSources].slice(0, 24);
-  if (baseCandidates.length < 2) throw new Error("검증 가능한 공식 출처를 충분히 수집하지 못했습니다.");
+  if (brand === "consulting" && baseCandidates.length < 2) throw new Error("검증 가능한 공식 출처를 충분히 수집하지 못했습니다.");
 
   /*
    * 주제를 적어 주셨어도 기획 단계는 돌립니다.
@@ -330,12 +344,13 @@ export async function generateColumn(input: {
     recentPosts: recentPosts || [],
     feedTitles: baseCandidates.map((source) => source.title),
     topicHint: input.topicHint || null,
+    brand,
     // 검색어 표를 못 읽어도 글은 씁니다. 그때는 AI 가 검색어를 직접 고릅니다.
     keywords: mode === "new"
-      ? await loadColumnKeywords(recentPosts || []).catch(() => [])
+      ? await loadColumnKeywords(recentPosts || [], brand).catch(() => [])
       : undefined,
   });
-  const writing = mode === "new" ? columnWritingFrom(topicPlan) : null;
+  const writing = mode === "new" ? columnWritingFrom(topicPlan, brand) : null;
   /*
    * 새 기준은 이 글의 질문에 맞는 원천자료만 넘깁니다.
    * 돌려쓰기로 고른 열두 개를 다 넘겼더니, 상관없는 대표 말씀을 인용하고 반대로 풀이했습니다.
@@ -343,10 +358,10 @@ export async function generateColumn(input: {
   const relevantIds = writing && topicPlan ? relevantKnowledgeIds({
     ...topicPlan,
     keyEntities: [writing.keyword || "", ...(writing.intent?.mustAnswer || [])].filter(Boolean),
-  }, knowledge || [], 5) : null;
+  }, knowledge, 5) : null;
   const writingKnowledge = readableKnowledge(relevantIds
-    ? (knowledge || []).filter((item) => relevantIds.includes(item.id))
-    : selectRotatingKnowledge(knowledge || [], KNOWLEDGE_PER_COLUMN));
+    ? knowledge.filter((item) => relevantIds.includes(item.id))
+    : selectRotatingKnowledge(knowledge, KNOWLEDGE_PER_COLUMN));
   const plannedTopic = topicPlan
     ? `${topicPlan.primaryTopic} — ${topicPlan.angle} (독자: ${topicPlan.audience})`
       + (writing?.intent ? ` / 답할 질문: ${writing.intent.question} / 꼭 답할 것: ${writing.intent.mustAnswer.join(", ")}` : "")
@@ -358,7 +373,7 @@ export async function generateColumn(input: {
 
   const research = await researchOfficialFacts({
     trustedFacts: policy,
-    topic: input.topicHint || plannedTopic || "울림컴퍼니 기업 컨설팅 칼럼",
+    topic: input.topicHint || plannedTopic || (brand === "design" ? "회사소개서·제안서 기획과 디자인" : "울림컴퍼니 기업 컨설팅 칼럼"),
     sourceContext: JSON.stringify({
       topicHint: input.topicHint || null,
       woolimKnowledge: writingKnowledge,
@@ -487,6 +502,7 @@ ${writing?.intent ? unsupportedPremisePrompt(
     `${policy}\n${research.dossier}`,
   ) : ""}
 ${policy}
+${brand === "design" ? DESIGN_COLUMN_RULES : ""}
 
 [주제]
 ${(topicPlan ? `주제군: ${topicPlan.topicFamily}
@@ -494,7 +510,7 @@ ${(topicPlan ? `주제군: ${topicPlan.topicFamily}
 관점: ${topicPlan.angle}
 읽는 사람: ${topicPlan.audience}
 가제: ${topicPlan.workingTitle}
-위 주제로 쓴다. 공식 자료에 다른 소식이 있어도 주제를 바꾸지 않는다.${input.topicHint ? `\n\n대표가 직접 정한 주제다: ${input.topicHint}` : ""}` : input.topicHint || "공식 자료 중 기업 고객에게 시의성 있고 울림의 서비스와 자연스럽게 연결되는 주제를 선택")}
+위 주제로 쓴다. 공식 자료에 다른 소식이 있어도 주제를 바꾸지 않는다.${input.topicHint ? `\n\n대표가 직접 정한 주제다: ${input.topicHint}` : ""}` : input.topicHint || (brand === "design" ? "회사소개서나 제안서를 준비하는 사람이 가장 많이 묻는 것" : "공식 자료 중 기업 고객에게 시의성 있고 울림의 서비스와 자연스럽게 연결되는 주제를 선택"))}
 ${input.formatHint ? `\n[이번 회차 형식]\n${input.formatHint}` : ""}
 
 [승인된 울림 원천자료]
@@ -508,7 +524,7 @@ ${JSON.stringify(candidates)}
 
 JSON만 반환:
 {
- "title":"","slug":"","excerpt":"","category":"${COLUMN_CATEGORIES.join("|")} 중 하나",
+ "title":"","slug":"","excerpt":"","category":"${CONSULTING_COLUMN_CATEGORIES.join("|")} 중 하나",
  "contentKind":"informational|hybrid|authority",
  "audience":"","coreMessage":"","tags":[""],
  "bodyHtml":"<h2>...</h2>...",
@@ -1056,7 +1072,7 @@ ${JSON.stringify(generated.faqs)}
       excerpt: generated.excerpt,
       content,
       tags: generated.tags,
-      category: columnCategory(generated.category, topicPlan?.topicFamily),
+      category: brand === "design" ? DESIGN_COLUMN_CATEGORY : columnCategory(generated.category, topicPlan?.topicFamily),
       content_kind: generated.contentKind,
       audience: generated.audience,
       core_message: generated.coreMessage,

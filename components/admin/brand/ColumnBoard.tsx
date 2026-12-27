@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Bot, CheckCircle2, Edit, Eye, EyeOff, PenLine, Trash2 } from "lucide-react";
 import EditorialSchedule from "@/app/admin/columns/EditorialSchedule";
 import type { ChannelTab } from "@/lib/admin-brands";
+import { columnBrandOf, type ColumnBrand } from "@/lib/columns/brands";
+import { knowledgeAreasForChannel } from "@/lib/content-ops/knowledge-routing";
 import type { ColumnPost } from "@/lib/columns/types";
 import { EXPERTISE_AREAS } from "@/lib/columns/interview-requests";
 
@@ -19,7 +21,7 @@ type KnowledgeSummary = {
 };
 
 /** 홈페이지 칼럼. 기획은 쓰는 일정, 작성은 비공개 글, 발행은 공개된 글을 보여 줍니다. */
-export default function ColumnBoard({ tab }: { tab: ChannelTab }) {
+export default function ColumnBoard({ brand, tab }: { brand: ColumnBrand; tab: ChannelTab }) {
   const [posts, setPosts] = useState<ColumnPost[]>([]);
   const [knowledge, setKnowledge] = useState<KnowledgeSummary[]>([]);
   const [loadingPosts, setLoadingPosts] = useState(true);
@@ -56,7 +58,9 @@ export default function ColumnBoard({ tab }: { tab: ChannelTab }) {
   if (error) return <p className="mt-8 border border-red-200 bg-red-50 p-4 font-semibold text-red-700" role="alert">{error}</p>;
   if (loadingPosts) return <p className="mt-8 text-[var(--muted)]" role="status">칼럼을 불러오는 중입니다.</p>;
 
-  const approvedKnowledge = knowledge.filter((item) => item.approved);
+  // 디자인 칼럼은 디자인·IR·기획 노하우만 씁니다. 남은 자료도 그만큼만 셉니다.
+  const areas: string[] = knowledgeAreasForChannel(brand === "design" ? "naver_design" : "homepage");
+  const approvedKnowledge = knowledge.filter((item) => item.approved && areas.includes(item.expertise_area || "general"));
   const remainingKnowledgeUses = approvedKnowledge.reduce(
     (total, item) => total + Math.max(0, 3 - Number(item.use_count || 0)),
     0,
@@ -65,7 +69,7 @@ export default function ColumnBoard({ tab }: { tab: ChannelTab }) {
     ? "empty"
     : remainingKnowledgeUses <= 3 ? "low" : "enough";
   const areaShortages = EXPERTISE_AREAS
-    .filter((area) => area.value !== "general")
+    .filter((area) => area.value !== "general" && areas.includes(area.value))
     .map((area) => {
       const areaItems = approvedKnowledge.filter((item) => (item.expertise_area || "general") === area.value);
       const remaining = areaItems.reduce((total, item) => total + Math.max(0, 3 - Number(item.use_count || 0)), 0);
@@ -120,12 +124,12 @@ export default function ColumnBoard({ tab }: { tab: ChannelTab }) {
           </Link>
         </div>
 
-        <EditorialSchedule hasKnowledge={remainingKnowledgeUses > 0} />
+        <EditorialSchedule brand={brand} hasKnowledge={remainingKnowledgeUses > 0} />
       </>
     );
   }
 
-  const shown = posts.filter((post) => (tab === "publish" ? post.published : !post.published));
+  const shown = posts.filter((post) => columnBrandOf(post.category) === brand && post.published === (tab === "publish"));
   return (
     <>
       <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
@@ -143,7 +147,7 @@ export default function ColumnBoard({ tab }: { tab: ChannelTab }) {
             <Link href="/admin/columns/new" className="inline-flex h-11 items-center gap-2 border border-[var(--line)] bg-white px-5 font-bold">
               <PenLine size={18} /> 직접 쓴 원고
             </Link>
-            <Link href="/admin/columns/ai-new" className="btn-gradient inline-flex h-11 items-center gap-2 px-5 font-bold text-white">
+            <Link href={`/admin/columns/ai-new${brand === "design" ? "?brand=design" : ""}`} className="btn-gradient inline-flex h-11 items-center gap-2 px-5 font-bold text-white">
               <Bot size={18} /> AI 초안
             </Link>
           </div>

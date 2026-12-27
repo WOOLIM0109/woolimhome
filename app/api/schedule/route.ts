@@ -14,13 +14,6 @@ function koreaDateParts(date: Date) {
   return { year: Number(parts.year), month: Number(parts.month), day: Number(parts.day) };
 }
 
-function isoWeek(date: Date) {
-  const value = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-  value.setUTCDate(value.getUTCDate() + 4 - (value.getUTCDay() || 7));
-  const yearStart = new Date(Date.UTC(value.getUTCFullYear(), 0, 1));
-  return Math.ceil((((value.getTime() - yearStart.getTime()) / 86_400_000) + 1) / 7);
-}
-
 function selectedChannels(request: Request, adminUser: boolean) {
   const url = new URL(request.url);
   const values = [url.searchParams.get("channel"), ...(url.searchParams.get("channels") || "").split(",")]
@@ -52,7 +45,6 @@ export async function GET(request: Request) {
     date.setUTCDate(date.getUTCDate() + offset);
     return selectedSlots
       .filter((slot) => slot.weekday === date.getUTCDay())
-      .filter((slot) => slot.key !== "home-sat" || isoWeek(date) % 2 === 0)
       .map((slot) => {
         const dateKey = date.toISOString().slice(0, 10);
         return {

@@ -84,18 +84,6 @@ function BlogPanel({ brand, tab, all }: { brand: Brand; tab: ChannelTab; all: bo
   );
 }
 
-function ColumnPanel({ brand, tab }: { brand: Brand; tab: ChannelTab }) {
-  if (brand.id === "consulting") return <ColumnBoard key={tab} tab={tab} />;
-  return (
-    <>
-      <Notice title="디자인 칼럼은 아직 자동으로 쓰지 않습니다">
-        매주 목요일에 한 편씩 쓰기로 정했습니다. 칼럼 주제 목록에 디자인 분야를 더한 뒤 시작합니다.
-        지금까지 쓴 칼럼은 모두 <Link className="font-bold underline underline-offset-4" href={channelHref("consulting", "column", "write")}>컨설팅 칼럼</Link>에 있습니다.
-      </Notice>
-    </>
-  );
-}
-
 function SocialPanel({ brand, channel, tab }: { brand: Brand; channel: "threads" | "instagram"; tab: ChannelTab }) {
   const label = CHANNEL_LABELS[channel];
   if (tab === "plan") {
@@ -126,6 +114,6 @@ function SocialPanel({ brand, channel, tab }: { brand: Brand; channel: "threads"
 
 export function ChannelPanel({ brand, channel, tab, all }: { brand: Brand; channel: ChannelId; tab: ChannelTab; all: boolean }) {
   if (channel === "blog") return <BlogPanel brand={brand} tab={tab} all={all} />;
-  if (channel === "column") return <ColumnPanel brand={brand} tab={tab} />;
+  if (channel === "column") return <ColumnBoard key={tab} brand={brand.id === "design" ? "design" : "consulting"} tab={tab} />;
   return <SocialPanel brand={brand} channel={channel} tab={tab} />;
 }

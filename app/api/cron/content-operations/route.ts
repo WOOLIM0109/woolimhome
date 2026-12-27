@@ -99,13 +99,6 @@ function kstParts(date: Date) {
   };
 }
 
-function isoWeek(date: Date) {
-  const value = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-  value.setUTCDate(value.getUTCDate() + 4 - (value.getUTCDay() || 7));
-  const yearStart = new Date(Date.UTC(value.getUTCFullYear(), 0, 1));
-  return Math.ceil((((value.getTime() - yearStart.getTime()) / 86_400_000) + 1) / 7);
-}
-
 export async function GET(request: Request) {
   const unauthorized = authorizeCron(request);
   if (unauthorized) return unauthorized;
@@ -205,12 +198,10 @@ export async function GET(request: Request) {
 
   // Keep deterministic scheduling and portfolio preparation alive. Only the
   // prose generation/rewrite stages are forbidden in the background.
-  const currentKoreaDate = new Date(`${kst.date}T00:00:00Z`);
   // 대표가 새 글쓰기 기준을 켜면 요일표도 새 표(컨설팅 월·수·목·금, 디자인 화·수·목)로 바뀝니다.
   const { mode: writingMode } = await loadWritingMode();
   const due = slotsFor(writingMode)
-    .filter((slot) => slot.weekday === kst.weekday && slot.hour <= kst.hour)
-    .filter((slot) => slot.key !== "home-sat" || isoWeek(currentKoreaDate) % 2 === 0);
+    .filter((slot) => slot.weekday === kst.weekday && slot.hour <= kst.hour);
   const scheduled: unknown[] = [];
   /** 자동 생성 시도를 다 써서 사람 손이 필요한 자리. */
   const exhausted: { id: string; scheduleKey: string; metadata: unknown }[] = [];

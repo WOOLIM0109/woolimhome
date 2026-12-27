@@ -2,12 +2,9 @@ import { NextResponse } from "next/server";
 import { generateColumn } from "@/lib/columns/generate";
 import { GeminiAutomationBlocked, runBudgetedGeminiAutomation } from "@/lib/gemini/automation";
 import { createAdminClient } from "@/lib/supabase/admin";
-import {
-  COLUMN_CATCHUP_LOOKBACK_DAYS,
-  columnCatchupCount,
-  dueColumnDates,
-  isoWeek,
-} from "@/lib/columns/catchup";
+import { columnBrandForWeekday, columnBrandOf, type ColumnBrand } from "@/lib/columns/brands";
+import { COLUMN_CATCHUP_LOOKBACK_DAYS, dueColumns, missedColumnBrand } from "@/lib/columns/catchup";
+import { knowledgeAreasForChannel } from "@/lib/content-ops/knowledge-routing";
 import { authorizeCron } from "@/lib/cron-auth";
 
 // 칼럼 본문 생성은 몇 분이 걸립니다. 30초로는 만들다가 끊깁니다.
@@ -24,10 +21,8 @@ const AUTOMATION_EMAIL = "automation@woolimcompany.kr";
  * 이 회차를 어떤 형식으로 쓸지 정합니다. 무엇을 쓸지는 정하지 않습니다.
  * 주제는 generateColumn 안의 주제 기획이 주제군을 돌려 가며 고릅니다.
  */
-function formatHintForDay(day: number, hasKnowledge: boolean) {
-  if (day === 2) return "최신 공식자료 기반 정보형 주제";
-  if (day === 4) return hasKnowledge ? "공식자료와 승인 원천자료를 결합한 실무 주제" : "최신 공식자료 기반 정보형 주제";
-  return "승인된 인터뷰·사례 기반 노하우 주제";
+function formatHintFor(hasKnowledge: boolean) {
+  return hasKnowledge ? "공식자료와 승인 원천자료를 결합한 실무 주제" : "최신 공식자료 기반 정보형 주제";
 }
 
 export async function GET(request: Request) {
@@ -58,15 +53,11 @@ export async function GET(request: Request) {
   };
 
   const day = kst.getUTCDay();
-  if (![2, 4, 6].includes(day)) {
+  const brand = columnBrandForWeekday(day);
+  if (!brand) {
     await completeRun("skipped", { aiCalls: 0, reason: "Not an editorial day" });
     return NextResponse.json({ skipped: true, aiCalls: 0, reason: "Not an editorial day" });
   }
-  if (day === 6 && isoWeek(kst) % 2 !== 0) {
-    await completeRun("skipped", { aiCalls: 0, reason: "Alternating Saturday" });
-    return NextResponse.json({ skipped: true, aiCalls: 0, reason: "Alternating Saturday" });
-  }
-
   /**
    * 지난 일주일에 놓친 회차를 셉니다.
    *
@@ -74,19 +65,17 @@ export async function GET(request: Request) {
    * 실제로 두 편이 그렇게 없어졌습니다. 이제 다음 회차에서 한 편씩 채웁니다.
    * 사람이 직접 쓴 글도 나온 것으로 세므로, 손으로 채웠으면 다시 만들지 않습니다.
    */
-  async function countMissedColumns() {
-    if (process.env.COLUMN_CATCHUP === "false") return 0;
-    const dueDates = dueColumnDates(kst, COLUMN_CATCHUP_LOOKBACK_DAYS);
-    if (!dueDates.length) return 0;
+  async function findMissedBrand(): Promise<ColumnBrand | null> {
+    if (process.env.COLUMN_CATCHUP === "false") return null;
+    const due = dueColumns(kst, COLUMN_CATCHUP_LOOKBACK_DAYS);
+    if (!due.length) return null;
     // 오늘 만든 글은 세지 않습니다. 세면 어제까지 빠진 회차가 가려집니다.
-    const since = new Date(now.getTime() - COLUMN_CATCHUP_LOOKBACK_DAYS * 86_400_000);
-    const until = new Date(`${dateKey}T00:00:00+09:00`);
-    const { count, error: countError } = await admin.from("column_posts")
-      .select("id", { count: "exact", head: true })
-      .gte("created_at", since.toISOString())
-      .lt("created_at", until.toISOString());
-    if (countError) return 0;
-    return columnCatchupCount(dueDates.length, Number(count || 0));
+    const { data, error: readError } = await admin.from("column_posts")
+      .select("category")
+      .gte("created_at", new Date(`${due[0].date}T00:00:00+09:00`).toISOString())
+      .lt("created_at", new Date(`${dateKey}T00:00:00+09:00`).toISOString());
+    if (readError) return null;
+    return missedColumnBrand(due, (data || []).map((post) => columnBrandOf(post.category)));
   }
 
   const scheduleKey = `${dateKey}-${day}`;
@@ -113,20 +102,17 @@ export async function GET(request: Request) {
   )) || null;
 
   const { data: knowledge, error: knowledgeError } = await admin.from("column_expert_knowledge")
-    .select("id,use_count").eq("approved", true).lt("use_count", 3);
+    .select("id,expertise_area").eq("approved", true).lt("use_count", 3);
   if (knowledgeError) return NextResponse.json({ error: knowledgeError.message }, { status: 500 });
-  const hasKnowledge = Boolean(knowledge?.length);
+  const designAreas: string[] = knowledgeAreasForChannel("naver_design");
+  const hasKnowledge = (target: ColumnBrand) => (knowledge || [])
+    .some((item) => target === "consulting" || designAreas.includes(item.expertise_area));
 
   if (existing) {
     await completeRun("skipped", { aiCalls: 0, reason: "Already scheduled", scheduleKey });
     return NextResponse.json({ skipped: true, aiCalls: 0, reason: "Already scheduled" });
   }
-  if (day === 6 && !hasKnowledge) {
-    await completeRun("skipped", { aiCalls: 0, reason: "Expert knowledge depleted" });
-    return NextResponse.json({ skipped: true, aiCalls: 0, reason: "Expert knowledge depleted" });
-  }
-
-  const formatHint = formatHintForDay(day, hasKnowledge);
+  const formatHint = formatHintFor(hasKnowledge(brand));
 
   /**
    * 칼럼 초안을 실제로 만듭니다.
@@ -142,7 +128,7 @@ export async function GET(request: Request) {
     const marker = await admin.from("column_generation_runs").insert({
       status: "blocked",
       model: "cost-protection-deterministic-scheduler",
-      request_payload: { scheduleKey, day, formatHint, awaitingAiConfirmation: true },
+      request_payload: { scheduleKey, day, brand, formatHint, awaitingAiConfirmation: true },
       response_payload: { code: "COLUMN_AUTO_GENERATION_OFF", aiCalls: 0 },
       created_by: AUTOMATION_EMAIL,
       completed_at: new Date().toISOString(),
@@ -152,6 +138,7 @@ export async function GET(request: Request) {
       code: "COLUMN_AUTO_GENERATION_OFF",
       aiCalls: 0,
       scheduleKey,
+      brand,
       markerId: marker.data.id,
       reason: "자동 생성이 꺼져 있어 일정만 준비했습니다.",
     };
@@ -159,20 +146,21 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: true, ...metrics });
   }
 
-  const writeOne = (hint: string, key: string) => runBudgetedGeminiAutomation({
+  const writeOne = (target: ColumnBrand, key: string) => runBudgetedGeminiAutomation({
     operation: "cron-column-generate",
     actor: "cron",
     // 주제 기획 1 + 조사 1 + 작성 1 + 응답 실패 시 1 + 분량 미달 시 1 + 문체 2 + 사실 재확인 1 + 앞뒤 확인 1
     plannedCalls: 9,
   }, () => generateColumn({
-    formatHint: hint,
+    brand: target,
+    formatHint: formatHintFor(hasKnowledge(target)),
     createdBy: AUTOMATION_EMAIL,
     scheduleKey: key,
     deadlineAt: runDeadlineAt,
   }));
 
   try {
-    const result = await writeOne(formatHint, scheduleKey);
+    const result = await writeOne(brand, scheduleKey);
     // 오늘 것을 만든 뒤, 지난주에 빠진 회차가 있으면 한 편만 더 채웁니다.
     let caughtUp = 0;
     let catchupReason = "";
@@ -184,11 +172,12 @@ export async function GET(request: Request) {
      * 첫 편의 마무리 기록까지 같이 날아갔습니다.
      */
     const remainingMs = runDeadlineAt - Date.now();
+    const missedBrand = remainingMs < COLUMN_BUDGET_MS ? null : await findMissedBrand();
     if (remainingMs < COLUMN_BUDGET_MS) {
       catchupReason = "이번 실행에 남은 시간이 모자라 밀린 회차는 다음으로 미뤘습니다.";
-    } else if (await countMissedColumns() > 0) {
+    } else if (missedBrand) {
       try {
-        await writeOne(formatHint, `${scheduleKey}-catchup`);
+        await writeOne(missedBrand, `${scheduleKey}-catchup`);
         caughtUp = 1;
       } catch (catchupError) {
         catchupReason = catchupError instanceof Error
@@ -200,6 +189,7 @@ export async function GET(request: Request) {
       code: "COLUMN_AUTO_GENERATION_ON",
       aiCalls: 6 + caughtUp * 6,
       scheduleKey,
+      brand,
       caughtUp,
       catchupReason,
       blocked: Boolean(result?.blocked),
@@ -216,6 +206,7 @@ export async function GET(request: Request) {
       code: budgetBlocked ? "GEMINI_BUDGET_EXCEEDED" : "COLUMN_AUTO_GENERATION_FAILED",
       aiCalls: 0,
       scheduleKey,
+      brand,
       reason: message,
     };
     await completeRun("skipped", metrics);
