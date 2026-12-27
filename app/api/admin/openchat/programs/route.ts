@@ -20,8 +20,9 @@ export async function GET(request: Request) {
   const deferredOnly = url.searchParams.get("deferredOnly") === "true";
   let query = contentAdmin().from("openchat_programs")
     .select("*, source:openchat_sources(name,category,source_key)");
+  // 이월 목록에는 마감이 지난 공고를 보이지 않습니다. 이월 배포글이 지난 공고로 채워졌었습니다.
   query = deferredOnly
-    ? query.eq("status", "deferred")
+    ? query.eq("status", "deferred").or(`deadline_at.is.null,deadline_at.gte.${new Date().toISOString()}`)
     : query.eq("draft_for", date);
   query = query
     .order("draft_for", { ascending: true })

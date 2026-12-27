@@ -29,14 +29,49 @@ export function decodeEntities(value: string) {
     .replace(/&[a-z]+;/gi, (entity) => ENTITIES[entity.toLowerCase()] ?? entity);
 }
 
-/** 제목에서 대괄호와 낫표를 걷어냅니다. 목록에서는 군더더기입니다. */
+/** 게시판이 제목 뒤에 붙이는 표시. 공고 이름이 아닙니다. */
+const BOARD_MARKS = /\s*(?:새로운\s*게시글|새\s*게시글|새글|\bNEW)\s*$/i;
+
+/**
+ * 제목에서 낫표와 군더더기를 걷어냅니다.
+ *
+ * 제목 전체를 감싼 괄호만 벗깁니다. 앞머리 [부산] 같은 지역 표시는 그대로 둡니다 —
+ * 전에는 앞 괄호만 벗겨 "부산] 2026년 …" 처럼 반쪽이 남았습니다.
+ */
 export function cleanProgramTitle(value: string) {
-  return decodeEntities(value)
+  let text = decodeEntities(value)
     .replace(/[「」『』]/g, "")
-    .replace(/^\s*[[【(]\s*/, "")
-    .replace(/\s*[\]】)]\s*$/, "")
     .replace(/\s+/g, " ")
+    .trim()
+    .replace(BOARD_MARKS, "")
     .trim();
+  const wrapped = text.match(/^[[【]\s*([^\][【】]+?)\s*[\]】]$/);
+  if (wrapped) text = wrapped[1];
+  // 앞머리 지역 표시는 [부산] 모양으로 맞춥니다.
+  text = text.replace(/^[[【(]\s*([^\][【】()]{1,12}?)\s*[\]】)]\s*/, "[$1] ");
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * 원문 링크를 짧게 줄입니다.
+ *
+ * 기업마당 링크에는 빈 검색 조건이 열몇 개 붙어 몇 줄을 차지합니다.
+ * 기업마당은 공고 번호(pblancId)만 있으면 열립니다. 다른 곳은 값이 빈 조건만 뺍니다.
+ */
+export function shortProgramUrl(value: string) {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return value;
+  }
+  if (/(^|\.)bizinfo\.go\.kr$/.test(url.hostname) && url.searchParams.get("pblancId")) {
+    return `${url.origin}${url.pathname}?pblancId=${url.searchParams.get("pblancId")}`;
+  }
+  const kept = [...url.searchParams].filter(([, item]) => item !== "");
+  if (kept.length === [...url.searchParams].length) return value;
+  const query = kept.map(([key, item]) => `${encodeURIComponent(key)}=${encodeURIComponent(item)}`).join("&");
+  return `${url.origin}${url.pathname}${query ? `?${query}` : ""}${url.hash}`;
 }
 
 /** 요약 한 줄. 원문 기호와 각주를 걷어내고 길면 자릅니다. */
@@ -62,7 +97,7 @@ export function applicationEmail(value: string | null | undefined) {
   return decodeEntities(value).match(/[\w.+-]+@[\w-]+\.[\w.-]+/)?.[0] || "";
 }
 
-/** 마감 표기. 8/26 처럼 짧게 쓰고, 시각이 있을 때만 시분을 붙입니다. */
+/** 마감 표기. 8/26 처럼 짧게 쓰고, 시각이 있을 때만 시분을 붙입니다. 고객사 알림에서 씁니다. */
 export function formatDeadline(value?: string | null) {
   if (!value) return "공고문 참조";
   const date = new Date(value);
@@ -83,6 +118,27 @@ export function formatDeadline(value?: string | null) {
   return hour === "00" && minute === "00" ? day : `${day} ${hour}:${minute}`;
 }
 
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+
+/**
+ * 마감 표기. 직원분이 올리는 글과 같은 모양입니다 — 12.30.(수) 23:59
+ * 올해가 아니면 앞에 해를 붙입니다(2027.01.06.(수) 17:00).
+ * 한국 시각 자정이면 날짜만 씁니다.
+ */
+export function formatPostDeadline(value?: string | null, now = new Date()) {
+  if (!value) return "공고문 참조";
+  const date = new Date(value);
+  if (Number.isNaN(date.valueOf())) return "공고문 참조";
+  const kst = new Date(date.valueOf() + 9 * 3600_000);
+  const thisYear = new Date(now.valueOf() + 9 * 3600_000).getUTCFullYear();
+  const pad = (number: number) => String(number).padStart(2, "0");
+  const year = kst.getUTCFullYear();
+  const day = `${year === thisYear ? "" : `${year}.`}${pad(kst.getUTCMonth() + 1)}.${pad(kst.getUTCDate())}.(${WEEKDAYS[kst.getUTCDay()]})`;
+  const hour = kst.getUTCHours();
+  const minute = kst.getUTCMinutes();
+  return hour === 0 && minute === 0 ? day : `${day} ${pad(hour)}:${pad(minute)}`;
+}
+
 function appendConsultationFooter(content: string) {
   const trimmed = content.trim();
   if (trimmed.includes(CONSULTATION_FOOTER)) return trimmed;
@@ -97,13 +153,15 @@ export function formatProgramEntry(program: OpenchatProgram) {
   if (target) lines.push(`대상: ${target}`);
   if (support) lines.push(`지원: ${support}`);
   if (email) lines.push(`접수: ${email}`);
-  lines.push(`마감: ${formatDeadline(program.deadline_at)}`);
-  lines.push(program.source_url);
+  lines.push(`마감: ${formatPostDeadline(program.deadline_at)}`);
+  lines.push(shortProgramUrl(program.source_url));
   return lines.join("\n");
 }
 
 export function formatMorningPost(programs: OpenchatProgram[], date: string) {
-  const header = `✅ ${date.replaceAll("-", ". ")} 지원사업 정보`;
+  // 직원분 글과 같은 머리글입니다 — ✅ 2026. 12. 24.(목) 지원사업 정보
+  const weekday = WEEKDAYS[new Date(`${date}T12:00:00+09:00`).getUTCDay()];
+  const header = `✅ ${date.replaceAll("-", ". ")}.(${weekday}) 지원사업 정보`;
   const entries = programs.map(formatProgramEntry);
   return appendConsultationFooter(`${header}\n\n${entries.join("\n\n")}`);
 }
