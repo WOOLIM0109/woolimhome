@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { faqsFromContent } from "@/lib/columns/faq-sync";
 import type { ColumnPost } from "@/lib/columns/types";
 import { sanitizeGeneratedHtml } from "@/lib/security/html";
 
@@ -45,11 +46,13 @@ export async function PUT(request: Request, { params }: Params) {
   const existing = existingData as ColumnPost;
   const body = await request.json();
   const published = Boolean(body.published);
+  const content = sanitizeGeneratedHtml(body.content || "");
+  const faqs = faqsFromContent(content);
   const update = {
     title: body.title,
     slug: body.slug,
     excerpt: body.excerpt || null,
-    content: sanitizeGeneratedHtml(body.content || ""),
+    content,
     tags: Array.isArray(body.tags) ? body.tags : [],
     category: body.category || null,
     content_kind: body.content_kind || existing.content_kind,
@@ -58,6 +61,7 @@ export async function PUT(request: Request, { params }: Params) {
     published,
     published_at: published ? existing.published_at || new Date().toISOString() : existing.published_at,
     generation_status: existing.generation_status === "generated" ? "reviewed" : existing.generation_status,
+    generation_metadata: faqs ? { ...existing.generation_metadata, faqs } : existing.generation_metadata,
     updated_at: new Date().toISOString(),
   };
   const { data, error } = await admin
