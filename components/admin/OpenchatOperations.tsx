@@ -111,6 +111,20 @@ export default function OpenchatOperations() {
     ? cutoffRun.summary.carryDate
     : null;
 
+  /**
+   * 오후 초안은 하루 한 건만 만듭니다. 이미 있으면 서버가 created:false 를
+   * 돌려주는데, 예전에는 화면이 그래도 "완료"라고 적어 버튼이 안 먹는 것처럼
+   * 보였습니다.
+   */
+  function afternoonDraftMessage(task: string, data: Record<string, unknown>) {
+    if (task !== "afternoon-draft") return "작업이 완료되었습니다.";
+    if (data.created === false) {
+      return "오늘 초안이 이미 있습니다. 주제를 바꾸려면 「다른 주제」를 누르세요.";
+    }
+    const draftTitle = (data.draft as { title?: string } | undefined)?.title;
+    return draftTitle ? `오늘 초안을 만들었습니다: ${draftTitle}` : "작업이 완료되었습니다.";
+  }
+
   async function run(task: string) {
     setBusy(task);
     setError("");
@@ -134,7 +148,7 @@ export default function OpenchatOperations() {
       const repair = (task === "morning-repair" ? data : data.repair) as { attempted?: number; repaired?: number; stillIncomplete?: number; excluded?: number; detailFetchFailures?: unknown[]; sourceKeys?: string[]; structured?: number } | undefined;
       setMessage(["morning-collect", "morning-repair"].includes(task) && repair?.attempted
         ? `누락 공고 ${repair.attempted}건을 다시 확인해 ${repair.repaired || 0}건을 복구했습니다. 구조화 추출 ${repair.structured || 0}건 · 수집처 ${repair.sourceKeys?.join(", ") || "미확인"}. 핵심정보 부족 ${repair.stillIncomplete || 0}건, 지역·기준 제외 ${repair.excluded || 0}건은 게시 후보에서 제외했습니다.${repair.detailFetchFailures?.length ? ` 원문 접속 실패 ${repair.detailFetchFailures.length}건.` : ""}`
-        : "작업이 완료되었습니다.");
+        : afternoonDraftMessage(task, data));
       await load();
     } catch (runError) {
       setError(runError instanceof Error ? runError.message : "작업 실행 실패");
@@ -271,17 +285,20 @@ export default function OpenchatOperations() {
     if (!draft || !window.confirm("현재 초안을 삭제하고 과거 글과 겹치지 않는 다른 주제로 다시 만들까요?")) return;
     setBusy("replace-afternoon");
     setError("");
+    setMessage("");
     try {
-      const response = await fetch("/api/admin/openchat/content", {
-        method: "DELETE",
+      const response = await fetch("/api/admin/openchat/content/replace", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: draft.id }),
+        body: JSON.stringify({ date }),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "기존 초안을 정리하지 못했습니다.");
+      if (!response.ok) throw new Error(result.error || "다른 주제를 만들지 못했습니다.");
       setEditingAfternoon(false);
       setDraft(null);
-      await run("afternoon-draft");
+      const nextTitle = (result?.draft as { title?: string } | undefined)?.title;
+      setMessage(nextTitle ? `다른 주제로 바꿨습니다: ${nextTitle}` : "다른 주제로 바꿨습니다.");
+      await load();
     } catch (replaceError) {
       setError(replaceError instanceof Error ? replaceError.message : "다른 주제를 만들지 못했습니다.");
     } finally {
