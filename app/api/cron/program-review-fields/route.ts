@@ -21,6 +21,11 @@ export async function GET(request: Request) {
     const body: Record<string, number | boolean | string> = { status: result.failed ? "partial" : "completed" };
     for (const key of COUNTS) body[key] = result[key];
     for (const key of FLAGS) body[key] = result[key];
+    // 회사 분야를 못 옮긴 날은 기록에 남긴다. 코드(영문 짧은 이름)만 — 이름·문구는 넣지 않는다.
+    if (result.profilesError) {
+      body.profilesError = result.profilesError;
+      console.warn(`program-review-fields: 회사 프로필을 못 읽어 회사 분야를 건너뜀 (${result.profilesError})`);
+    }
     return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ status: "failed", failed: 1 }, { status: 500, headers: { "Cache-Control": "no-store" } });

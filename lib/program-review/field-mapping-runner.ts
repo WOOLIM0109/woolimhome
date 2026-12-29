@@ -4,12 +4,13 @@ import { parseGeminiJson } from "../gemini/json";
 import {
   automationBudgetStatus, GEMINI_AUTOMATION_MODEL, GeminiAutomationBlocked, runBudgetedGeminiAutomation,
 } from "../gemini/automation";
-import { loadMatchProfilesSnapshot } from "./profiles-run";
+import { loadMatchProfilesSnapshot, MatchProfilesError } from "./profiles-run";
 import {
   FIELD_MAPPING_PROMPT_VERSION, FIELD_MAPPING_RESPONSE_MAX_TOKENS, FIELD_MAPPING_RESPONSE_SCHEMA, FIELD_TREE_VERSION,
   FieldMappingInvalid, fieldMappingBatches, fieldMappingInputHash, fieldMappingPrompt, normalizeFieldMappings,
-  type FieldMapping, type FieldPhrase, type FieldSubject,
+  type FieldMapping, type FieldSubject,
 } from "./field-mapping";
+import { companyFieldSubject, programFieldSubject } from "./field-verdict";
 
 /**
  * 분야 트리로 옮기기 — 따로 도는 단계 (2026-12-25, 1단계: 저장만).
@@ -20,7 +21,7 @@ import {
  *   2. 옮겨 둔 값(input_hash)이 같으면 건너뛴다. 문구가 없으면 부르지 않고 '빈 결과' 로 적는다.
  *   3. 회사 → 공고(마감 가까운 것부터, 제외된 공고는 맨 뒤) → 한 번 실패했던 대상(작게 묶어) 순서로 부른다.
  *
- * 판정(matching.ts)은 아직 이 결과를 읽지 않는다.
+ * 판정(matching.ts)은 12-28 부터 이 결과를 읽는다 (`field-verdict.ts`). 공고·회사 문구를 만드는 함수도 거기 있다.
  *
  * AI 자동 호출 상한(하루·월 횟수, 월 비용)은 요건 뽑기·원고 생성과 **같이 쓴다**. 그래서
  *   - 한 번에 FIELD_MAPPING_CALLS_PER_RUN 번까지만 부르고,
@@ -89,10 +90,6 @@ export class FieldMappingCallFailed extends Error {
   constructor(code: string) { super(code); this.code = code; }
 }
 
-function texts(value: unknown) {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim() !== "") : [];
-}
-
 async function defaultAsk(prompt: string, timeoutMs: number): Promise<Answer> {
   try {
     const result = await generateGeminiText({
@@ -156,11 +153,8 @@ async function livePrograms(admin: Admin, nowMs: number) {
       const deadline = typeof program?.deadline_at === "string" ? Date.parse(program.deadline_at) : null;
       if (deadline !== null && Number.isFinite(deadline) && deadline < nowMs) continue;
       const id = String(row.program_id);
-      const phrases: FieldPhrase[] = [
-        ...texts(row.support_fields).map((text) => ({ text, source: "support_fields" as const })),
-        ...texts(row.industries_included).map((text) => ({ text, source: "industries_included" as const })),
-      ];
-      const subject: FieldSubject = { key: id, kind: "program", title: typeof program?.title === "string" ? program.title : null, phrases };
+      // 판정(field-verdict.ts)이 같은 함수로 hash 를 다시 만들어 맞댄다. 따로 만들면 어긋나 아무것도 안 쓰인다.
+      const subject = programFieldSubject(id, typeof program?.title === "string" ? program.title : null, row);
       out.push({ kind: "program", id, subject, hash: fieldMappingInputHash(subject),
         deadline: deadline !== null && Number.isFinite(deadline) ? deadline : null, excluded: program?.status === "excluded" });
     }
@@ -176,11 +170,7 @@ function companyTargets(profiles: readonly CompanyProfile[]) {
     const id = String(profile.targetId ?? "");
     if (!id || seen.has(`${kind}:${id}`)) continue;
     seen.add(`${kind}:${id}`);
-    const subject: FieldSubject = { key: id, kind: "company", title: null, phrases: [
-      ...texts(profile.industries).map((text) => ({ text, source: "industries" as const })),
-      ...texts(profile.itemFields).map((text) => ({ text, source: "item_fields" as const })),
-      ...texts(profile.itemNotFields).map((text) => ({ text, source: "item_not_fields" as const })),
-    ] };
+    const subject = companyFieldSubject({ ...profile, targetId: id });
     out.push({ kind, id, subject, hash: fieldMappingInputHash(subject), deadline: null, excluded: false });
   }
   return out;
@@ -206,12 +196,17 @@ export async function runFieldMappingTask(deps: FieldMappingDeps = {}) {
   const ask = deps.ask ?? defaultAsk;
   const gate = deps.gate ?? defaultGate;
   const summary = { subjects: 0, pending: 0, mapped: 0, empty: 0, failed: 0, calls: 0, remaining: 0, dropped: 0,
-    budgetSkipped: false, stoppedForTime: false, profilesSkipped: false, deferred: false };
+    budgetSkipped: false, stoppedForTime: false, profilesSkipped: false, deferred: false,
+    profilesError: null as string | null };
 
   let profiles: CompanyProfile[] = [];
   try { profiles = await (deps.profiles ?? defaultProfiles)(admin, new Date(started)); }
   // 고객 프로필을 못 읽은 날에도 공고는 옮긴다. 회사는 다음 실행에서.
-  catch { summary.profilesSkipped = true; }
+  // 왜 못 읽었는지 짧은 코드만 남긴다 (12-29: 새 고객사 4곳이 말없이 안 옮겨진 일).
+  catch (error) {
+    summary.profilesSkipped = true;
+    summary.profilesError = error instanceof MatchProfilesError ? error.code : "unknown";
+  }
   const stored = await storedMappings(admin);
   const programs = (await livePrograms(admin, started)).sort((a, b) => Number(a.excluded) - Number(b.excluded)
     || (a.deadline ?? Infinity) - (b.deadline ?? Infinity) || a.id.localeCompare(b.id));
