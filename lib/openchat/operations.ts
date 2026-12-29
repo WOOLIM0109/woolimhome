@@ -658,8 +658,9 @@ async function makeMorningReady(date: string) {
   return { ready: ids.length };
 }
 
-async function generateAfternoonDraft(date: string) {
+async function generateAfternoonDraft(date: string, options: { excludeTitles?: string[] } = {}) {
   const admin = createAdminClient();
+  const excludeTitles = options.excludeTitles || [];
   const { data: existing } = await admin.from("openchat_content_drafts")
     .select("id,status")
     .eq("content_date", date)
@@ -672,10 +673,23 @@ async function generateAfternoonDraft(date: string) {
     .gte("published_on", kstDate(lookback))
     .order("published_on", { ascending: false });
   if (error) throw new Error(error.message);
+  // 게시까지 간 글만 기록에 남습니다. 승인 전에 멈춘 초안도 "이미 쓴 주제"로
+  // 봐야 같은 글이 다시 올라오지 않습니다.
+  const { data: recentDrafts } = await admin.from("openchat_content_drafts")
+    .select("title,content_date")
+    .gte("content_date", kstDate(lookback))
+    .order("content_date", { ascending: false })
+    .limit(400);
+  const usage = [
+    ...(history || []).map((item) => ({ title: item.title, usedOn: item.published_on })),
+    ...(recentDrafts || []).map((item) => ({ title: item.title, usedOn: item.content_date })),
+  ];
   const generated = await generateAfternoonContent({
     date,
     weekday: kstWeekday(new Date(`${date}T12:00:00+09:00`)),
     history: history || [],
+    usage,
+    excludeTitles,
   });
   const status = generated.similarity.duplicate ? "on_hold" : "review_required";
   const { data, error: insertError } = await admin.from("openchat_content_drafts").insert({
@@ -695,10 +709,43 @@ async function generateAfternoonDraft(date: string) {
       generationReason: generated.reason,
       similarityMatches: generated.similarity.matches,
       generatedAt: new Date().toISOString(),
+      topicId: generated.topicId,
+      topicScope: generated.topicScope,
+      rejectedTitles: excludeTitles,
     },
   }).select().single();
   if (insertError) throw new Error(insertError.message);
   return { created: true, draft: data };
+}
+
+/** 「다른 주제」 — 오늘 초안을 버리고, 버린 제목을 빼고 다시 만듭니다. */
+const REPLACEABLE_CONTENT_STATUSES = ["topic_candidate", "review_required", "deferred", "on_hold"];
+
+export async function replaceAfternoonDraft(date: string) {
+  const admin = createAdminClient();
+  const { data: current, error: readError } = await admin.from("openchat_content_drafts")
+    .select("id,title,status,metadata")
+    .eq("content_date", date)
+    .maybeSingle();
+  if (readError) throw new Error(readError.message);
+  if (!current) throw new Error("오늘 초안이 없습니다. 먼저 초안을 만들어 주세요.");
+  if (!REPLACEABLE_CONTENT_STATUSES.includes(current.status)) {
+    throw new Error("승인했거나 게시한 초안은 다른 주제로 바꿀 수 없습니다.");
+  }
+  const previous = Array.isArray((current.metadata as { rejectedTitles?: unknown })?.rejectedTitles)
+    ? ((current.metadata as { rejectedTitles: unknown[] }).rejectedTitles).map(String)
+    : [];
+  const excludeTitles = [...new Set([...previous, current.title].filter(Boolean))];
+  const { data: removed, error: deleteError } = await admin.from("openchat_content_drafts")
+    .delete()
+    .eq("id", current.id)
+    .in("status", REPLACEABLE_CONTENT_STATUSES)
+    .select("id");
+  if (deleteError) throw new Error(deleteError.message);
+  // 읽은 뒤 승인·게시로 바뀌었다면 지워지지 않습니다. 그대로 두고 알립니다.
+  if (!removed?.length) throw new Error("초안 상태가 바뀌어 다른 주제로 바꾸지 못했습니다. 화면을 새로 고쳐 주세요.");
+  const result = await generateAfternoonDraft(date, { excludeTitles });
+  return { ...result, replacedTitle: current.title, excludedCount: excludeTitles.length };
 }
 
 async function finalizeAfternoonCutoff(date: string) {
