@@ -4,7 +4,7 @@ import { parseGeminiJson } from "../gemini/json";
 import {
   automationBudgetStatus, GEMINI_AUTOMATION_MODEL, GeminiAutomationBlocked, runBudgetedGeminiAutomation,
 } from "../gemini/automation";
-import { loadMatchProfilesSnapshot } from "./profiles-run";
+import { loadMatchProfilesSnapshot, MatchProfilesError } from "./profiles-run";
 import {
   FIELD_MAPPING_PROMPT_VERSION, FIELD_MAPPING_RESPONSE_MAX_TOKENS, FIELD_MAPPING_RESPONSE_SCHEMA, FIELD_TREE_VERSION,
   FieldMappingInvalid, fieldMappingBatches, fieldMappingInputHash, fieldMappingPrompt, normalizeFieldMappings,
@@ -196,12 +196,17 @@ export async function runFieldMappingTask(deps: FieldMappingDeps = {}) {
   const ask = deps.ask ?? defaultAsk;
   const gate = deps.gate ?? defaultGate;
   const summary = { subjects: 0, pending: 0, mapped: 0, empty: 0, failed: 0, calls: 0, remaining: 0, dropped: 0,
-    budgetSkipped: false, stoppedForTime: false, profilesSkipped: false, deferred: false };
+    budgetSkipped: false, stoppedForTime: false, profilesSkipped: false, deferred: false,
+    profilesError: null as string | null };
 
   let profiles: CompanyProfile[] = [];
   try { profiles = await (deps.profiles ?? defaultProfiles)(admin, new Date(started)); }
   // 고객 프로필을 못 읽은 날에도 공고는 옮긴다. 회사는 다음 실행에서.
-  catch { summary.profilesSkipped = true; }
+  // 왜 못 읽었는지 짧은 코드만 남긴다 (12-29: 새 고객사 4곳이 말없이 안 옮겨진 일).
+  catch (error) {
+    summary.profilesSkipped = true;
+    summary.profilesError = error instanceof MatchProfilesError ? error.code : "unknown";
+  }
   const stored = await storedMappings(admin);
   const programs = (await livePrograms(admin, started)).sort((a, b) => Number(a.excluded) - Number(b.excluded)
     || (a.deadline ?? Infinity) - (b.deadline ?? Infinity) || a.id.localeCompare(b.id));
