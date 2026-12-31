@@ -5,6 +5,7 @@ import Header from "@/components/Header";
 import FirstVisit from "@/components/FirstVisit";
 import Footer from "@/components/Footer";
 import JsonLd from "@/components/JsonLd";
+import NewYearPopup from "@/components/NewYearPopup";
 import SiteMain from "@/components/SiteMain";
 import { site } from "@/data/site";
 import { DEFAULT_OG_IMAGE, NAVER_SITE_VERIFICATION, SITE_URL, buildCanonical } from "@/lib/site-config";
@@ -65,6 +66,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <Header />
         <SiteMain>{children}</SiteMain>
         <Footer />
+        <NewYearPopup />
       </body>
     </html>
   );

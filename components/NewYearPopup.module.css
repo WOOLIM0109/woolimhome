@@ -1,0 +1,243 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(38, 28, 20, 0.55);
+  backdrop-filter: blur(3px);
+  animation: fade 0.25s ease;
+  overflow-y: auto;
+}
+
+.card {
+  position: relative;
+  width: min(880px, 100%);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  border-radius: 20px;
+  background: #faf5ea;
+  color-scheme: light;
+  box-shadow: 0 30px 70px rgba(44, 33, 26, 0.35);
+  animation: rise 0.3s ease;
+}
+
+.closeIcon {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.7);
+  color: #5d4b3b;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.closeIcon:hover {
+  background: #fff;
+}
+
+.closeIcon svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+}
+
+.body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 36px 32px 8px;
+}
+
+.message {
+  order: 2;
+  text-align: center;
+  font-family: "Nanum Myeongjo", "Batang", "AppleMyungjo", serif;
+  color: #3c2f24;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.year {
+  margin: 0;
+  font-size: 0.85rem;
+  letter-spacing: 0.35em;
+  text-indent: 0.35em;
+  color: #b2302c;
+}
+
+.title {
+  margin: 14px 0 0;
+  font-size: clamp(1.9rem, 2.6vw, 2.4rem);
+  font-weight: 400;
+  line-height: 1.32;
+  letter-spacing: -0.01em;
+  color: #2f251c;
+}
+
+.rule {
+  display: block;
+  width: 34px;
+  height: 1px;
+  margin: 20px auto;
+  background: #c8a46a;
+}
+
+.paragraph {
+  margin: 0 0 14px;
+  font-size: 0.95rem;
+  line-height: 1.85;
+  color: #4a3b2f;
+}
+
+.signature {
+  margin: 20px 0 0;
+  font-size: 0.95rem;
+  color: #3c2f24;
+}
+
+.logo {
+  display: block;
+  width: 132px;
+  height: auto;
+  margin: 14px auto 0;
+}
+
+.photo {
+  order: 1;
+  overflow: hidden;
+  border-radius: 14px;
+}
+
+.photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px 32px 26px;
+}
+
+.ghostButton,
+.primaryButton {
+  min-height: 42px;
+  padding: 0 20px;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ghostButton {
+  border: 1px solid #ddcdb4;
+  background: transparent;
+  color: #6b5744;
+}
+
+.ghostButton:hover {
+  background: #f1e7d6;
+}
+
+.primaryButton {
+  border: 1px solid #eb6826;
+  background: #eb6826;
+  color: #fff;
+}
+
+.primaryButton:hover {
+  background: #cf591d;
+  border-color: #cf591d;
+}
+
+@media (max-width: 760px) {
+  .body {
+    grid-template-columns: 1fr;
+    gap: 18px;
+    padding: 30px 20px 4px;
+  }
+
+  .message {
+    order: 1;
+  }
+
+  .title {
+    font-size: 1.65rem;
+    margin-top: 10px;
+  }
+
+  .rule {
+    margin: 15px auto;
+  }
+
+  /* 좁은 화면에선 정해 둔 줄바꿈을 풀고 글이 저절로 흐르게 둡니다. */
+  .paragraph br {
+    display: none;
+  }
+
+  .paragraph {
+    margin-bottom: 11px;
+    font-size: 0.88rem;
+    line-height: 1.72;
+  }
+
+  .signature {
+    margin-top: 15px;
+    font-size: 0.9rem;
+  }
+
+  .logo {
+    width: 106px;
+    margin-top: 11px;
+  }
+
+  .photo {
+    order: 2;
+    height: 150px;
+  }
+
+  .photo img {
+    height: 100%;
+    object-fit: cover;
+    object-position: center 38%;
+  }
+
+  .actions {
+    padding: 16px 20px 20px;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay,
+  .card {
+    animation: none;
+  }
+}
