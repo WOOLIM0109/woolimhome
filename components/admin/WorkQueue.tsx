@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, RotateCcw, Search, Sparkles, Trash2, Upload } from "lucide-react";
 import StatusBadge from "./StatusBadge";
 import StoryMaterials from "./StoryMaterials";
+import { useHolidayPosts } from "./HolidayPosts";
+import { holidayDayLabel, kstDateOf } from "@/lib/content-ops/holiday-ahead";
 import { ConsistencyPanel } from "./ConsistencyPanel";
 import type { ConsistencyRecord } from "@/lib/content-ops/consistency-check";
 import { itemNoteRef } from "@/lib/content-ops/case-note";
@@ -76,6 +78,8 @@ type WorkItem = {
   source_label: string | null;
   source_reference?: string | null;
   scheduled_at: string | null;
+  /** 아직 오지 않은 공휴일에 나갈 글이면 그날 이름. */
+  holiday?: string | null;
   updated_at: string;
   review_note: string | null;
   metadata?: {
@@ -499,6 +503,7 @@ function isPortfolioConversionHold(item: WorkItem) {
 
 export default function WorkQueue({ channel, reviewMode = false }: { channel?: ContentChannel; reviewMode?: boolean }) {
   const [items, setItems] = useState<WorkItem[]>([]);
+  const { ask: askHolidayPosts, element: holidayPanel } = useHolidayPosts(reviewMode);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   // 눌렀을 때 무슨 일이 일어났는지 알려 주는 안내 문구입니다.
@@ -589,6 +594,8 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
       const sortedItems = [...displayItems].sort((left, right) => {
         const orderGap = (statusOrder[left.status] ?? 9) - (statusOrder[right.status] ?? 9);
         if (orderGap !== 0) return orderGap;
+        // 공휴일 글은 쉬기 전에 승인해야 하므로 맨 위에 둡니다.
+        if (reviewMode && Boolean(left.holiday) !== Boolean(right.holiday)) return left.holiday ? -1 : 1;
         // 같은 상태끼리는 예정일이 빠른 것부터
         return String(left.scheduled_at || "").localeCompare(String(right.scheduled_at || ""));
       });
@@ -712,7 +719,10 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
         return;
       }
       setEditorialBlocked(null);
+      const approved = patch.status === "approved" || patch.action === "release_to_partner"
+        ? items.find((item) => item.id === id) : undefined;
       await load();
+      if (approved) void askHolidayPosts(approved.channel, approved.scheduled_at);
     } finally {
       if (regenerating) setRegeneratingId(null);
     }
@@ -1179,6 +1189,7 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
   if (loading) return <p className="mt-6 text-sm text-[var(--muted)]">작업 목록을 불러오고 있습니다.</p>;
   if (!items.length) return (
     <div className="mt-6 space-y-4">
+      {holidayPanel}
       {error && <p className="rounded-xl bg-red-50 p-4 text-sm font-bold text-red-700" role="alert">{error}</p>}
       {notice && <p className="rounded-xl bg-emerald-50 p-4 text-sm font-bold text-emerald-900" role="status">{notice}</p>}
       <p className="rounded-xl border border-dashed border-[var(--line)] bg-white p-7 text-center text-sm text-[var(--muted)]">현재 대기 중인 작업이 없습니다.</p>
@@ -1187,6 +1198,7 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
 
   return (
     <div className="mt-6 space-y-4">
+      {holidayPanel}
       {channel && !reviewMode && (
         <section className="flex flex-col gap-3 rounded-xl border border-orange-200 bg-orange-50 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -1316,6 +1328,11 @@ export default function WorkQueue({ channel, reviewMode = false }: { channel?: C
           >
             <span className="text-xs font-bold text-[var(--primary)]">{formatLabels[item.format] || item.format}</span>
             <span className="min-w-0">
+              {item.holiday && item.scheduled_at && (
+                <span className="mb-1 inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-950">
+                  공휴일 글{item.status === "review_required" ? " · 먼저 봐 주세요" : ""} · {holidayDayLabel(kstDateOf(item.scheduled_at))} {item.holiday}
+                </span>
+              )}
               <span className="block truncate font-bold">{item.title}</span>
               {stall && (
                 <span className="mt-1 block text-sm font-bold text-amber-950">
