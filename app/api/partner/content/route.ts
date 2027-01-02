@@ -1,4 +1,5 @@
 import { itemNoteRef } from "@/lib/content-ops/case-note";
+import { partnerImageRequests, type ImageRequestRecord } from "@/lib/content-ops/image-requests";
 import { listPlanImages } from "@/lib/planner/images";
 import { NextResponse } from "next/server";
 import { authenticatedPartner, contentAdmin } from "@/lib/content-ops/data";
@@ -68,6 +69,8 @@ type WorkItemRow = {
     bodyPurgedAt?: string;
     // 편성표에서 나온 글이면 그 칸 id. 직원이 올린 이미지를 찾는 데 씁니다.
     writingPlan?: { topicId?: string | null };
+    // 외주 작가에게 찾아 달라고 부탁할 이미지 목록.
+    imageRequests?: ImageRequestRecord;
   } | null;
   content_review_assets: ReviewAsset[] | null;
 };
@@ -162,6 +165,9 @@ export async function GET(request: Request) {
             downloadUrl: partnerAssetUrl(asset.id, true),
           };
         }),
+        imageRequests: item.format === "portfolio"
+          ? { requests: [], places: {} as Record<string, string> }
+          : partnerImageRequests(item.metadata?.imageRequests, originalBodyHtml),
         planTopicId: item.format === "portfolio"
           ? itemNoteRef(item.id)
           : typeof item.metadata?.writingPlan?.topicId === "string" ? item.metadata.writingPlan.topicId : null,
@@ -174,10 +180,12 @@ export async function GET(request: Request) {
    */
   const topicIds = [...new Set(mapped.flatMap((item) => (item.planTopicId ? [item.planTopicId] : [])))];
   const planImages = topicIds.length ? await listPlanImages(topicIds).catch(() => []) : [];
-  const items = mapped.map(({ planTopicId, ...item }) => ({
+  const items = mapped.map(({ planTopicId, imageRequests, ...item }) => ({
     ...item,
+    imageRequests: imageRequests.requests,
     planImages: planImages.filter((image) => image.topicId === planTopicId)
-      .map((image) => ({ id: image.id, fileName: image.fileName, url: image.url })),
+      .map((image) => ({ id: image.id, fileName: image.fileName, url: image.url,
+        place: imageRequests.places[image.id] || null })),
   }));
 
   const channels = PARTNER_CHANNELS.map((channel) => {

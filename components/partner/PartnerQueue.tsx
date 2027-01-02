@@ -42,7 +42,9 @@ type PartnerItem = {
   sourceUrls: string[];
   sourceNote: string | null;
   /** 편성 때 직원이 올린 이미지. 링크는 한 시간 동안 열립니다. */
-  planImages?: { id: string; fileName: string; url: string }[];
+  planImages?: { id: string; fileName: string; url: string; place?: string | null }[];
+  /** 외주 작가가 찾아 넣을 이미지. AI가 글을 읽고 적습니다. */
+  imageRequests?: { kind: "stock" | "capture"; place: string; what: string; detail: string; keywords: string[]; url: string | null }[];
   assets: {
     id: string;
     type: "thumbnail" | "body_image" | "article_preview";
@@ -660,15 +662,18 @@ export default function PartnerQueue({ onUnauthorized }: { onUnauthorized: () =>
 
                   {(item.planImages?.length ?? 0) > 0 && (
                     <section className="mt-5 rounded-2xl border border-[var(--line)] p-4 sm:p-5">
-                      <h4 className="text-sm font-bold">{item.format === "portfolio" ? "고객 후기 이미지 (울림 직원이 올림)" : "글에 넣을 이미지 (울림 직원이 올림)"}</h4>
+                      <h4 className="text-sm font-bold">{item.format === "portfolio" ? "고객 후기 이미지 (울림이 준비)" : "울림이 준비한 이미지"}</h4>
                       <p className="mt-1 text-xs text-[var(--muted)]">{item.format === "portfolio"
                         ? "글 끝, 「상담할 때 보내 주시면 좋은 것」 바로 위에 넣어 주세요. 본문에 자리 표시는 없습니다."
-                        : "글 흐름에 맞는 곳에 넣어 주세요. 본문에 자리 표시는 없습니다."}</p>
+                        : "그대로 넣어 주세요. 넣을 곳이 없으면 글 흐름에 맞는 곳에 넣으시면 됩니다."}</p>
                       <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                         {item.planImages!.map((image) => (
                           <div key={image.id} className="overflow-hidden rounded-2xl border border-[var(--line)]">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img src={image.url} alt={image.fileName} className="aspect-[4/3] w-full bg-stone-100 object-contain" />
+                            {image.place && (
+                              <p className="px-3 pt-3 text-xs leading-5"><b>넣을 곳</b> {image.place}</p>
+                            )}
                             <div className="flex items-center justify-between gap-3 p-3">
                               <span className="truncate text-xs font-bold">{image.fileName}</span>
                               <a
@@ -681,6 +686,49 @@ export default function PartnerQueue({ onUnauthorized }: { onUnauthorized: () =>
                           </div>
                         ))}
                       </div>
+                    </section>
+                  )}
+
+                  {!isPublished && (item.imageRequests?.length ?? 0) > 0 && (
+                    <section className="mt-5 rounded-2xl border border-[var(--primary)] p-4 sm:p-5">
+                      <h4 className="text-sm font-bold">찾아주실 이미지 {item.imageRequests!.length}장</h4>
+                      <p className="mt-1 text-xs text-[var(--muted)]">적힌 자리에 넣어 주세요. 검색어를 누르면 복사됩니다.</p>
+                      <ol className="mt-3 divide-y divide-[var(--line)]">
+                        {item.imageRequests!.map((request, index) => (
+                          <li key={`${request.what}-${index}`} className="py-4 last:pb-0">
+                            <span className={`inline-block rounded-full px-3 py-1 text-xs font-bold ${request.kind === "capture" ? "bg-emerald-50 text-emerald-700" : "bg-blue-50 text-blue-700"}`}>
+                              {request.kind === "capture" ? "화면 캡처" : "프리픽"}
+                            </span>
+                            <p className="mt-2 text-sm font-bold">{index + 1}. {request.what}</p>
+                            <p className="mt-1 text-sm leading-6"><b>넣을 곳</b> {request.place}</p>
+                            {request.detail && (
+                              <p className="text-sm leading-6 text-[var(--muted)]"><b>{request.kind === "capture" ? "담을 부분" : "느낌"}</b> {request.detail}</p>
+                            )}
+                            {request.url && (
+                              <a href={request.url} target="_blank" rel="noopener noreferrer"
+                                className="mt-2 inline-flex items-center gap-1 text-sm font-bold text-[var(--primary)]">
+                                <ExternalLink size={14} /> 캡처할 페이지 열기
+                              </a>
+                            )}
+                            {request.keywords.length > 0 && (
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                {request.keywords.map((keyword, at) => (
+                                  <CopyButton
+                                    key={`${keyword}-${at}`}
+                                    label={keyword}
+                                    icon={<Clipboard size={15} />}
+                                    done={copied === `${item.id}-image-${index}-${at}`}
+                                    onClick={() => void copyValue(`${item.id}-image-${index}-${at}`, keyword)}
+                                  />
+                                ))}
+                              </div>
+                            )}
+                          </li>
+                        ))}
+                      </ol>
+                      <p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-950">
+                        쓰지 말아 주세요: 다른 블로그 이미지, 다른 회사 로고, 개인정보가 보이는 서류
+                      </p>
                     </section>
                   )}
 
