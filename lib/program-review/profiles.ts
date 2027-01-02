@@ -1,4 +1,5 @@
 import { entityTargetName } from "./customer-profiles.ts";
+import { readCompanyColumns, type CompanyColumns } from "./company-columns.ts";
 export type MatchProfile = {
   targetKind: "self" | "customer";
   targetId: string;
@@ -28,6 +29,8 @@ export type MatchProfile = {
   hasSupportHistory: boolean;
   missingFields: string[];
   certificationsComplete?: boolean;
+  /** 회사 칸 6개 중 판정이 쓰는 것. 없으면 적어 두지 않은 회사라 이 축으로는 판정하지 않는다. */
+  company?: CompanyColumns;
 };
 
 export const SELF_PROFILES = [
@@ -161,6 +164,7 @@ export function selfMatchProfiles(rows?: readonly unknown[]): MatchProfile[] {
       targetKind: "self" as const, targetId: row.id, targetName: name, region, foundedOn, businessType, industries,
       employees, revenueKrw, certifications, certificationsComplete,
       itemFields: texts(profile.item_fields), itemNotFields: texts(profile.item_not_fields),
+      company: readCompanyColumns(profile),
       hasSupportHistory: profile.has_support_history === true,
       missingFields: [
         ...(region ? [] : ["region"]), ...(foundedOn ? [] : ["foundedOn"]), ...(businessType ? [] : ["businessType"]),
@@ -220,6 +224,7 @@ export function customerEntityMatchProfile(
     region, foundedOn, businessType, industries, employees, revenueKrw, certifications,
     certificationsComplete,
     itemFields: many(stored.item_fields), itemNotFields: many(stored.item_not_fields),
+    company: readCompanyColumns(stored),
     hasSupportHistory: stored.has_support_history === true || customer.hasSupportHistory,
     missingFields: [
       ...(region ? [] : ["region"]), ...(foundedOn ? [] : ["foundedOn"]),

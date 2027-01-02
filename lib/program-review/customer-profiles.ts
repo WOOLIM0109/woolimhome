@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ProgramApiError } from "./agent-auth.ts";
+import { isCompanyColumn, parseCompanyColumn } from "./company-columns.ts";
 
 /**
  * 고객사 요건을 읽고 씁니다.
@@ -20,7 +21,9 @@ const PROFILE_KEYS = ["region", "founded_on", "business_type", "industries", "em
   "revenue_krw", "revenue_band", "certifications", "certifications_complete",
   "has_support_history", "notes",
   // ★ 분야. 무엇을 만들고 파는지와, 확실히 아닌 분야.
-  "item_fields", "item_not_fields"] as const;
+  "item_fields", "item_not_fields",
+  // 회사 칸 6개 (`company-columns.ts`).
+  "rep_youth", "prior_benefits", "make_types", "export_usd", "unwanted_support", "product_summary"] as const;
 const BOOLEAN_KEYS = new Set(["certifications_complete", "has_support_history"]);
 const LIST_KEYS = new Set(["industries", "certifications", "item_fields", "item_not_fields"]);
 const NUMBER_KEYS = new Set(["employees", "revenue_krw"]);
@@ -74,6 +77,12 @@ export function parseProfile(value: unknown): Record<string, unknown> {
     // 비운 칸은 '모른다' 입니다. 0 이나 빈 글자로 바꾸지 않습니다 —
     // 모르는 것을 아는 것처럼 저장하면 판정이 조용히 틀립니다.
     if (item === null || item === undefined || item === "") { out[key] = null; continue; }
+    if (isCompanyColumn(key)) {
+      const parsed = parseCompanyColumn(key, item);
+      if (!parsed.ok) bad(`profile.${key}`);
+      out[key] = parsed.value;
+      continue;
+    }
     if (LIST_KEYS.has(key)) {
       if (!Array.isArray(item) || item.length > 100) bad(`profile.${key}`);
       // 빈 목록을 null 로 바꾸지 않습니다. 인증은 '확인했고 없음' 을 적을 수

@@ -4,6 +4,7 @@ import { isNationwideSource, mentionsBroadRegion, regionsNameAPlace } from "./da
 import { resolvePlace, titlePlace, type Place } from "./region-places.ts";
 import type { FieldMapping } from "./field-mapping.ts";
 import { fieldCodeName, fieldVerdict } from "./field-verdict.ts";
+import { companyVerdict, noticeConditions } from "./company-verdict.ts";
 
 export type ProgramMatch = {
   targetKind: MatchProfile["targetKind"];
@@ -39,11 +40,14 @@ export type MatchOptions = {
     program: FieldMapping | null;
     company: (profile: MatchProfile) => FieldMapping | null;
   } | null;
+  /** 수집기가 뽑아 둔 조건 (`raw_payload.collector_conditions`). 청년·지원 종류·중복 등. 없으면 그 축은 보지 않는다. */
+  collectorConditions?: unknown;
 };
 export type RankedProgramMatch = ProgramMatch & { programId: string };
 // 6: 1단계 규칙 ①~⑥ (2026-12-08). 인증으로 탈락시키지 않고, 빈 인증 목록을
 //    '모름' 으로 보고, 전국 단위 기관 공고의 빈 지역을 전국으로 보고, 점수를 접었다.
-export const MATCHING_RULE_VERSION = 6;
+// 7: 회사 칸 6개 (2027-01-03). 청년 대표·원하지 않는 지원은 분명할 때 제외, 나머지는 '확인할 것'.
+export const MATCHING_RULE_VERSION = 7;
 
 /** Database verdicts stay stable; partial positive matches are explicitly conditional. */
 export function matchVerdictLabel(match: Pick<ProgramMatch, "verdict" | "reasons">) {
@@ -405,6 +409,7 @@ export function matchProgram(requirements: Requirements, profiles: MatchProfile[
   // ★ 같은 대표의 여러 명의는 한 명의만 남깁니다 (아래 fold). 공고가 스스로
   // 한 명의만 받는다고 적어 두었으면 그 문장을 근거로 함께 적습니다.
   const ownerRule = oneEntityPerOwnerRule(requirements);
+  const notice = noticeConditions(options.collectorConditions, requirements.exclusion_rules);
   const matches: ProgramMatch[] = profiles.map((profile) => {
     const mismatches: string[] = [];
     const unknowns: string[] = [];
@@ -612,6 +617,10 @@ export function matchProgram(requirements: Requirements, profiles: MatchProfile[
         unknowns.push(`${label} 상한 요건은 정독 확인 필요`);
       }
       else if (limit !== null && limit !== undefined) positives.push(`확인된 ${label} 상한 요건 일치`);
+    }
+    if (profile.company) {
+      const result = companyVerdict(profile.company, notice);
+      mismatches.push(...result.mismatches); unknowns.push(...result.unknowns); positives.push(...result.positives);
     }
     const scored = scoring(requirements, profile);
     const conditional = unknowns.length > 0 && positives.length > 0 && Number.isFinite(now);
