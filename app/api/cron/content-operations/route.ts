@@ -21,6 +21,7 @@ import { GENERATION_BUDGET_MS, isDeadlineError } from "@/lib/content-ops/deadlin
 import { sweepStuckWorkItems } from "@/lib/content-ops/stuck-items";
 import { notifyEmptyPortfolioSlot, notifyStalledPortfolios } from "@/lib/content-ops/portfolio-stall-notice";
 import { appendStatusChange } from "@/lib/content-ops/status-history";
+import { fillWaitingImageRequests } from "@/lib/content-ops/image-request-run";
 import { fillUpcomingSearchIntents } from "@/lib/planner/search-intents";
 
 /** 검색 의도를 채우는 시각(한국 시간). 글 쓰는 9·10시와 겹치지 않게 새벽에 둡니다. */
@@ -62,6 +63,8 @@ export const maxDuration = 300;
  * 상한에 정확히 맞추면 마무리 기록을 남기기 전에 죽습니다.
  */
 const RUN_BUDGET_MS = 280_000;
+/** 이미지 부탁 목록 한 편에 드는 시간. 이만큼 안 남으면 다음 회차로 미룹니다. */
+const IMAGE_REQUEST_BUDGET_MS = 60_000;
 
 /*
  * 원고 생성 몫은 lib/content-ops/deadline.ts 의 GENERATION_BUDGET_MS 를 그대로 씁니다.
@@ -515,6 +518,24 @@ export async function GET(request: Request) {
       status: "failed",
       error: error instanceof Error ? error.message : "로컬 포트폴리오 처리 실패",
     });
+  }
+
+  /*
+   * 승인된 글에 외주 작가가 찾을 이미지 목록이 없으면 채웁니다.
+   *
+   * 보통은 승인 직후 만들어집니다. 그때 실패했거나 승인 뒤 글을 고친 것만 여기서 걸립니다.
+   * 원고와 목업이 먼저이므로 시간이 남을 때만 합니다.
+   */
+  if (Date.now() < runDeadlineAt - IMAGE_REQUEST_BUDGET_MS) {
+    try {
+      localProgress.push({ stage: "image_requests", status: "completed", ...await fillWaitingImageRequests({ max: 1 }) });
+    } catch (error) {
+      localProgress.push({
+        stage: "image_requests",
+        status: "failed",
+        error: error instanceof Error ? error.message : "이미지 부탁 목록 만들기 실패",
+      });
+    }
   }
 
   const completedAt = new Date().toISOString();

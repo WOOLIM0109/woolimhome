@@ -25,6 +25,7 @@ import {
   retryPortfolioConversion,
   retryPortfolioDraft,
 } from "@/lib/portfolio/job-runner";
+import { fillImageRequestsFor } from "@/lib/content-ops/image-request-run";
 import { slotByKey } from "@/lib/content-ops/writing-mode";
 import { generateContentWorkItem } from "@/lib/content-ops/generate";
 import { geminiRuntimeStatus } from "@/lib/gemini/protection";
@@ -755,6 +756,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       updated_at: now,
     }).eq("id", id).select().single();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    after(() => fillImageRequestsFor(id, user.email || "admin"));
     return NextResponse.json(data);
   }
   if (body.action === "correct_hyundai_content") {
@@ -976,6 +978,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     }, { status: 409 });
   }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // 승인한 글은 외주 작가에게 부탁할 이미지 목록을 이어서 만듭니다. 승인을 기다리게 하지 않습니다.
+  if (["approved", "naver_ready", "scheduled"].includes(String(patch.status || "")) && data.format !== "portfolio") {
+    after(() => fillImageRequestsFor(id, user.email || "admin"));
+  }
   return NextResponse.json(data);
 }
 
