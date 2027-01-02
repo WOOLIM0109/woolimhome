@@ -5,6 +5,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import { CHANNELS, STATUS_LABELS } from "../../lib/content-ops/config.ts";
 import * as queueView from "../../lib/content-ops/work-queue-view.ts";
+import * as holidayAhead from "../../lib/content-ops/holiday-ahead.ts";
 import { portfolioDisplayState } from "../../lib/portfolio/display-state.ts";
 import { PORTFOLIO_DRAFT_STALE_MS } from "../../lib/portfolio/draft-state.ts";
 
@@ -37,7 +38,7 @@ async function harness({ status = "review_required", reviewMode = true, channel,
     id: "hold-review-item", channel: "naver_consulting", format: "informational",
     title: "검토할 원고", status, review_note: null, metadata: {}, content_review_assets: [], ...itemOverrides,
   };
-  const slots = [], pendingEffects = [], timers = [], requests = [];
+  const slots = [], pendingEffects = [], timers = [], requests = [], holidayAsks = [];
   let cursor = 0, tree;
   const intervals = new Map();
   let intervalId = 0;
@@ -71,6 +72,8 @@ async function harness({ status = "review_required", reviewMode = true, channel,
     "lucide-react": new Proxy({}, { get: (_, name) => `icon-${String(name)}` }),
     "./StatusBadge": { default: "StatusBadge" },
     "./StoryMaterials": { default: "StoryMaterials" },
+    "./HolidayPosts": { useHolidayPosts: () => ({ ask: async (...args) => { holidayAsks.push(args); }, element: null }) },
+    "@/lib/content-ops/holiday-ahead": holidayAhead,
     "./ConsistencyPanel": { ConsistencyPanel: "ConsistencyPanel" },
     "@/lib/content-ops/case-note": { itemNoteRef: (id) => `item-${id}` },
     "./ProductionMockupEditor": { default: "ProductionMockupEditor" },
@@ -135,7 +138,7 @@ async function harness({ status = "review_required", reviewMode = true, channel,
   headers[0].props.onClick();
   render();
   return {
-    requests, button, item, intervals,
+    requests, button, item, intervals, holidayAsks,
     get tree() { return tree; },
     changeNote(value) {
       const notes = all(tree, (node) => node.type === "textarea" && node.props.placeholder === "수정 요청이나 가려야 할 내용을 적어주세요.");
@@ -196,6 +199,24 @@ test("complete-draft approval still submits without a reason", async () => {
   assert.deepEqual(h.requests.find((request) => request.method === "PATCH").body, {
     status: "approved", review_note: "",
   });
+});
+
+test("승인하면 그 블로그의 다음 공휴일 글을 묻고, 보류할 때는 묻지 않는다", async () => {
+  const scheduled_at = "2027-02-05T01:00:00Z";
+  const approved = await harness({ itemOverrides: { scheduled_at } });
+  await approved.click("완성본 승인");
+  assert.deepEqual(approved.holidayAsks, [["naver_consulting", scheduled_at]]);
+  const held = await harness({ itemOverrides: { scheduled_at } });
+  held.changeNote("수치 확인");
+  await held.click("보류");
+  assert.deepEqual(held.holidayAsks, []);
+});
+
+test("공휴일 글에는 먼저 봐 달라는 표시가 붙는다", async () => {
+  const scheduled_at = "2027-02-08T01:00:00Z";
+  const marked = await harness({ itemOverrides: { scheduled_at, holiday: "설날 연휴" } });
+  assert.match(words(marked.tree), /공휴일 글 · 먼저 봐 주세요 · 2월 8일\(월\) 설날 연휴/);
+  assert.doesNotMatch(words((await harness({ itemOverrides: { scheduled_at } })).tree), /공휴일 글/);
 });
 
 test("legacy reasonless holds can still be cleared or approved directly", async () => {

@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Tags,
 } from "lucide-react";
+import { holidayDayLabel, kstDateOf } from "@/lib/content-ops/holiday-ahead";
 import { faqAnswerHtml, faqQuestionHtml } from "@/lib/content-ops/editorial-style";
 import { formatSentenceLineBreaks } from "@/lib/content-ops/sentence-line-breaks";
 import { sourceSectionHtml } from "@/lib/content-ops/source-section";
@@ -29,6 +30,8 @@ type PartnerItem = {
   summary: string;
   status: "approved" | "naver_ready" | "scheduled" | "published";
   scheduledAt: string | null;
+  /** 공휴일에 나갈 글이면 그날 이름. 네이버에서 그날로 예약해야 합니다. */
+  holiday?: string | null;
   publishedAt: string | null;
   publishedUrl: string | null;
   forceApprovalMemo: string | null;
@@ -569,6 +572,11 @@ export default function PartnerQueue({ onUnauthorized }: { onUnauthorized: () =>
                         <span className={`rounded-full px-3 py-1.5 ${isPublished ? "bg-emerald-50 text-emerald-700" : "bg-blue-50 text-blue-700"}`}>
                           {STATUS_LABELS[item.status]}
                         </span>
+                        {item.holiday && item.scheduledAt && (
+                          <span className="rounded-full bg-amber-100 px-3 py-1.5 text-amber-950">
+                            공휴일 글 · {holidayDayLabel(kstDateOf(item.scheduledAt))}로 예약해 주세요
+                          </span>
+                        )}
                       </span>
                       <span className="mt-3 block text-lg font-bold leading-snug sm:text-xl">{item.title}</span>
                       {item.summary && <span className="mt-2 line-clamp-1 max-w-4xl text-sm text-[var(--muted)]">{item.summary}</span>}
