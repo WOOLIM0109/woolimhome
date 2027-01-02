@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Images, X } from "lucide-react";
 import { portfolioProjects, projectDocCategories } from "@/data/content";
 import { galleryProjectUrl, resolveGalleryProject } from "@/lib/portfolio/project-gallery-url";
+import { slidesToKeepLoaded } from "@/lib/portfolio/slide-preload";
 
 type PortfolioProject = (typeof portfolioProjects)[number];
 type ProjectCategory = (typeof projectDocCategories)[number]["key"];
@@ -215,14 +216,24 @@ export default function ProjectGallery({
             </div>
 
             <div className={styles.slideStage}>
-              <Image
-                src={selectedProject.images[activeImage]}
-                alt={`${selectedProject.company} ${selectedProject.type} 이미지 ${activeImage + 1}`}
-                width={1600}
-                height={900}
-                className="max-h-[70vh] w-full object-contain"
-                loading="eager"
-              />
+              {/* 보고 있는 장과 앞뒤 한 장을 함께 그려 둡니다. 옆 장은 숨겨 두지만 미리 받아 둡니다. */}
+              {slidesToKeepLoaded(activeImage, selectedProject.images.length).map((index) => (
+                <div
+                  key={selectedProject.images[index]}
+                  className={index === activeImage ? "w-full" : "invisible absolute inset-0 w-full"}
+                  aria-hidden={index !== activeImage}
+                >
+                  <Image
+                    src={selectedProject.images[index]}
+                    alt={index === activeImage ? `${selectedProject.company} ${selectedProject.type} 이미지 ${index + 1}` : ""}
+                    width={1600}
+                    height={900}
+                    sizes="(max-width: 1408px) 100vw, 1408px"
+                    className="max-h-[70vh] w-full object-contain"
+                    loading="eager"
+                  />
+                </div>
+              ))}
               <button
                 type="button"
                 onClick={showPreviousImage}

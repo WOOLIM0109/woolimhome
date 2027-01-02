@@ -5,6 +5,7 @@ import styles from "./PortfolioSuccess.module.css";
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Images, Star, X } from "lucide-react";
+import { slidesToKeepLoaded } from "@/lib/portfolio/slide-preload";
 import {
   designPortfolioCategories,
   designPortfolioProjects,
@@ -305,14 +306,19 @@ export default function DesignPortfolioGallery() {
             </div>
 
             <div className={styles.designStage}>
-              <Image
-                src={selectedProject.images[activeImage].src}
-                alt={selectedProject.images[activeImage].alt}
-                fill
-                sizes="100vw"
-                className="object-contain p-3 sm:p-7"
-                loading="eager"
-              />
+              {/* 보고 있는 장과 앞뒤 한 장을 함께 그려 둡니다. 옆 장은 숨겨 두지만 미리 받아 둡니다. */}
+              {slidesToKeepLoaded(activeImage, selectedProject.images.length).map((index) => (
+                <Image
+                  key={selectedProject.images[index].src}
+                  src={selectedProject.images[index].src}
+                  alt={index === activeImage ? selectedProject.images[index].alt : ""}
+                  aria-hidden={index !== activeImage}
+                  fill
+                  sizes="(max-width: 1408px) 100vw, 1408px"
+                  className={`object-contain p-3 sm:p-7${index === activeImage ? "" : " invisible"}`}
+                  loading="eager"
+                />
+              ))}
               {selectedProject.images.length > 1 && (
                 <>
                   <button

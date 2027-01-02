@@ -24,7 +24,9 @@ const nextConfig: NextConfig = {
     ],
   },
   images: {
-    formats: ["image/avif", "image/webp"],
+    // AVIF 는 파일이 더 작지만 서버에서 만드는 데 한 장당 1초 가까이 걸려,
+    // 포트폴리오에서 사진을 넘길 때마다 기다리게 했습니다. WebP 만 씁니다.
+    formats: ["image/webp"],
     localPatterns: [
       {
         pathname: "/images/**",
