@@ -50,6 +50,9 @@ function sourceCategory(row: { source?: unknown }): string | null {
   return typeof value === "string" ? value : null;
 }
 
+/** 판정 직전에 다시 읽는 칸. 수집기가 뽑은 조건(청년·지원 종류·중복)도 여기서 온다. */
+const CURRENT_PROGRAM_COLUMNS = "status,deadline_at,title,regions,source:openchat_sources(category),conditions:raw_payload->collector_conditions";
+
 async function collectorOwned(admin: Admin, programId: string) {
   const { data, error } = await admin.from("openchat_programs")
     .select("collector:raw_payload->>collector").eq("id", programId).maybeSingle();
@@ -60,7 +63,7 @@ async function collectorOwned(admin: Admin, programId: string) {
  * 이 판에 맞춰 판정한 것만 '끝났다' 고 본다. save_openchat_program_matches 가 적는 값과 같다.
  * SQL 에서 판을 올리면 여기도 올린다. 잊어도 날짜가 바뀌면 다시 판정하므로, 어긋나는 것은 그날 하루다.
  */
-const MATCH_RULE_VERSION = 6;
+const MATCH_RULE_VERSION = 7;
 /**
  * 글만 있는 수집기 공고를 한 번 실행에서 판정하는 건수와, 새 공고의 판정을 **시작하는** 시간.
  * (시작한 한 건은 끝까지 간다.) 남은 것은 다음 실행이 잇는다.
@@ -303,7 +306,7 @@ export async function runRequirementsTask(options: Options = {}) {
           .select("program_id").maybeSingle();
         if (keepError) throw new Error("요건 원문 상태 갱신 실패");
         if (!kept) return false;            // 그 사이에 수집기가 새 요건을 보냈다. 다음 실행에서 판정한다.
-        const current = await admin.from("openchat_programs").select("status,deadline_at,title,regions,source:openchat_sources(category)")
+        const current = await admin.from("openchat_programs").select(CURRENT_PROGRAM_COLUMNS)
           .eq("id", program.id).maybeSingle();
         if (current.error || !current.data) throw new Error("매칭 전 공고 상태 확인 실패");
         if ((!includeExcluded && current.data.status === "excluded")
@@ -313,7 +316,7 @@ export async function runRequirementsTask(options: Options = {}) {
           matchProgram(existing.requirements as Requirements, profiles,
             { now: new Date(clock()), programDeadlineAt: current.data.deadline_at,
               sourceCategory: sourceCategory(current.data), programTitle: title(current.data),
-        programRegions: programRegions(current.data),
+        programRegions: programRegions(current.data), collectorConditions: current.data.conditions,
               fieldMappings: fieldMappingsOf(program.id, title(current.data), existing.requirements as Requirements) }),
           existing.source_complete !== false, existing.input_truncated === true);
         const { error: matchError } = await admin.rpc("save_openchat_program_matches", {
@@ -602,7 +605,7 @@ export async function runRequirementsTask(options: Options = {}) {
           continue;
         }
       }
-      const current = await admin.from("openchat_programs").select("status,deadline_at,title,regions,source:openchat_sources(category)")
+      const current = await admin.from("openchat_programs").select(CURRENT_PROGRAM_COLUMNS)
           .eq("id", program.id).maybeSingle();
       if (current.error || !current.data) throw new Error("매칭 전 공고 상태 확인 실패");
       if ((!includeExcluded && current.data.status === "excluded")
@@ -611,7 +614,7 @@ export async function runRequirementsTask(options: Options = {}) {
         matchProgram(requirements, profiles,
         { now: new Date(clock()), programDeadlineAt: current.data.deadline_at,
           sourceCategory: sourceCategory(current.data), programTitle: title(current.data),
-        programRegions: programRegions(current.data),
+        programRegions: programRegions(current.data), collectorConditions: current.data.conditions,
           fieldMappings: fieldMappingsOf(program.id, title(current.data), requirements) }),
         matchComplete, matchTruncated);
       const { error: matchError } = await admin.rpc("save_openchat_program_matches", {

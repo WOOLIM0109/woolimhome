@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ProgramAgentService, requireUuid } from "./agent-api.ts";
 import { hasCredentialLikeValue, ProgramApiError } from "./agent-auth.ts";
-import { applySelfProfileProposal, readApprovedSelfProfiles, strictKeys } from "./profiles-store.ts";
+import { applySelfProfileProposal, readApprovedSelfProfiles, saveSelfProfile, strictKeys } from "./profiles-store.ts";
 import { entityTargetId, entityTargetName, fetchWoolimworksCustomers, groupByCustomer,
   listActiveCustomerProfiles, listCustomerProfiles,
   missingFields, parseSave, saveCustomerProfile } from "./customer-profiles.ts";
@@ -116,6 +116,8 @@ export class ProgramAdminService {
       || typeof body.approve !== "boolean") throw new ProgramApiError(400, "INVALID_APPROVAL");
     return { proposal: await applySelfProfileProposal(this.admin, id, body.expected_version, actor, body.approve) };
   }
+  /** 자사 요건을 관리자가 직접 고친다 (`saveSelfProfile`). */
+  saveSelfProfile(body: Row | undefined, actor: string) { return saveSelfProfile(this.admin, body, actor); }
   async download(programId: string, attachmentId: string) {
     requireUuid(programId); requireUuid(attachmentId);
     const cutoff = new Date(this.now.getTime() - 60 * 86400_000).toISOString();
