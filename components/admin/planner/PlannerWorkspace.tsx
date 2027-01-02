@@ -138,7 +138,7 @@ export default function PlannerWorkspace({ blog }: { blog?: BlogChannel }) {
               <button type="button" className="btn-gradient mt-5 h-12 px-6 font-bold text-white" onClick={() => act("start-plan")}>초안 불러오기</button>
             ) : (
               <>
-                <p className="mt-2 text-[var(--muted)]">매달 20일 새벽에 초안이 저절로 만들어집니다. 먼저 보고 싶으면 아래를 눌러 주세요. 초안이라 승인 전에는 글에 쓰이지 않습니다.</p>
+                <p className="mt-2 text-[var(--muted)]">매달 2일 새벽에 다음 달 초안이 저절로 만들어집니다. 직원 보고는 20일, 대표님 승인은 25일까지입니다. 먼저 보고 싶으면 아래를 눌러 주세요. 초안이라 승인 전에는 글에 쓰이지 않습니다.</p>
                 <button type="button" disabled={busy} className="btn-gradient mt-5 h-12 px-6 font-bold text-white disabled:opacity-50" onClick={() => act("draft-plan")}>
                   {busy ? "짜는 중 (1~2분)" : `${monthLabel(state.month)} 초안 짜기`}
                 </button>
