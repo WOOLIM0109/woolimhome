@@ -1,6 +1,8 @@
 import { itemNoteRef } from "@/lib/content-ops/case-note";
 import { partnerImageRequests, type ImageRequestRecord } from "@/lib/content-ops/image-requests";
 import { listPlanImages } from "@/lib/planner/images";
+import { kstDateOf, upcomingHolidayName } from "@/lib/content-ops/holiday-ahead";
+import { loadHolidays } from "@/lib/content-ops/holiday-ahead-run";
 import { NextResponse } from "next/server";
 import { authenticatedPartner, contentAdmin } from "@/lib/content-ops/data";
 import {
@@ -110,6 +112,8 @@ export async function GET(request: Request) {
 
   // 노출 판단은 lib/partner-portal 한 곳에서만 합니다.
   // 관리자 화면이 같은 함수로 사유를 보여 주므로, 여기서 조용히 빠지는 작업이 없습니다.
+  const today = kstDateOf(new Date());
+  const holidays = await loadHolidays(today);
   const mapped = visibleItems
     .map((item) => {
       const hasLegacyDuplicateUrl = item.metadata?.publicationValidation?.duplicateLegacyUrl === true;
@@ -133,6 +137,7 @@ export async function GET(request: Request) {
         summary: item.summary,
         status: item.status,
         scheduledAt: item.scheduled_at,
+        holiday: item.status === "published" ? null : upcomingHolidayName(item.scheduled_at, holidays, today),
         publishedAt: item.published_at,
         publishedUrl: hasLegacyDuplicateUrl
           ? null

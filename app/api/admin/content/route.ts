@@ -1,3 +1,5 @@
+import { kstDateOf, upcomingHolidayName } from "@/lib/content-ops/holiday-ahead";
+import { loadHolidays } from "@/lib/content-ops/holiday-ahead-run";
 import { NextResponse } from "next/server";
 import {
   coverTitleSignature,
@@ -255,6 +257,8 @@ export async function GET(request: Request) {
     (coverTitleRows || []).map((row) => (row as { coverTitle?: unknown }).coverTitle).filter(Boolean),
   ).sort((left, right) => right.savedAt.localeCompare(left.savedAt));
 
+  const today = kstDateOf(new Date());
+  const holidays = await loadHolidays(today);
   const items = (data || []).map((rawItem) => {
     const item = hasProductionPortfolioImageSelection(rawItem.metadata) ? rawItem : applyHyundaiManualMockups(
       applyManualTourismMockups(rawItem, url.origin),
@@ -265,6 +269,7 @@ export async function GET(request: Request) {
     return {
       ...safeItem,
       metadata,
+      holiday: item.status === "published" ? null : upcomingHolidayName(item.scheduled_at, holidays, today),
       // 외주 작업실에 보이는지, 안 보이면 왜 안 보이는지를 같이 내려 줍니다.
       // 외주 화면과 완전히 같은 함수를 쓰므로 두 화면의 답이 갈리지 않습니다.
       ...(isPartnerChannel(item.channel)
